@@ -1,0 +1,8 @@
+[package]
+name = "michi-traits"
+version = "0.1.0"
+edition = "2021"
+description = "Clock, Network and Storage abstractions with deterministic implementations"
+
+[dependencies]
+michi-core = { path = "../michi-core" }
