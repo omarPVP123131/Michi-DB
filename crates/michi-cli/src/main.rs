@@ -1,4 +1,5 @@
 use michi_sim::Sim;
+use michi_verify::{check_kv, Event, Op, Reply, Verdict};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,11 +20,50 @@ fn main() {
                 sim.dropped()
             );
         }
+        "verify" => {
+            let history = demo_history();
+            let verdict = check_kv(&history);
+            println!("history: {} events", history.len());
+            match verdict {
+                Verdict::Linearizable { order } => {
+                    println!("verdict: LINEARIZABLE (order: {:?})", order);
+                }
+                Verdict::Violation { counterexample } => {
+                    println!("verdict: VIOLATION");
+                    println!("minimal counterexample: {} events", counterexample.len());
+                    for (index, event) in counterexample.iter().enumerate() {
+                        println!("  {:>2}: {:?}", index, event);
+                    }
+                }
+                Verdict::Invalid(error) => {
+                    println!("verdict: INVALID ({:?})", error);
+                    std::process::exit(2);
+                }
+            }
+            let control = vec![
+                Event::invoke(1, Op::Put(b"k".to_vec(), b"v".to_vec())),
+                Event::respond(1, Reply::Put),
+                Event::invoke(2, Op::Get(b"k".to_vec())),
+                Event::respond(2, Reply::Get(Some(b"v".to_vec()))),
+            ];
+            println!("control: {:?}", check_kv(&control));
+        }
         _ => {
-            eprintln!("usage: michi sim --seed <u64> --steps <u64> --nodes <u64>");
+            eprintln!("usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify");
             std::process::exit(2);
         }
     }
+}
+
+fn demo_history() -> Vec<Event> {
+    vec![
+        Event::invoke(1, Op::Put(b"k".to_vec(), b"v".to_vec())),
+        Event::invoke(2, Op::Put(b"k".to_vec(), b"w".to_vec())),
+        Event::respond(1, Reply::Put),
+        Event::respond(2, Reply::Put),
+        Event::invoke(3, Op::Get(b"k".to_vec())),
+        Event::respond(3, Reply::Get(Some(b"never-written".to_vec()))),
+    ]
 }
 
 fn flag(args: &[String], name: &str, default: u64) -> u64 {

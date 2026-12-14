@@ -1,0 +1,5 @@
+[package]
+name = "michi-verify"
+version = "0.1.0"
+edition = "2021"
+description = "Executable reference model, linearizability checker and minimal counterexample for michi-db"
