@@ -1,0 +1,124 @@
+# Michi DB — Roadmap
+
+Base de datos transaccional distribuida, escrita desde cero, **sin dependencias externas**.
+
+## Norte
+
+Matar nodos al azar, partir la red, corromper discos y desincronizar relojes, sin que ninguna transacción confirmada se pierda, se duplique ni se lea en un estado imposible. En términos técnicos: **linearizabilidad + serializabilidad + durabilidad bajo un modelo de fallas escrito antes del código**.
+
+Prueba de aceptación final:
+
+```
+michi chaos --nodes 3 --kill-random --partition --corrupt --hours 24
+```
+
+→ cero violaciones, con cada falla reproducible desde su semilla.
+
+## Decisiones cerradas
+
+- **Zero dependency**: ningún crate de terceros, solo `core`/`std`. Las únicas `[dependencies]` son crates hermanos por `path`. Se permiten herramientas externas en CI (SQLite como oráculo diferencial, `netem`, `libfaketime`) pero **nunca enlazadas al binario**. El modelo de referencia propio es el oracle principal, para que el proyecto funcione aunque no exista CI. El binario estático, `#![no_std]`, allocator propio y syscalls crudos quedan para **S26**.
+- **Ritmo**: rachas intensivas. No hay fechas: el roadmap es una lista ordenada de *slices cerrados*, cada uno dimensionado para 1–3 semanas de trabajo intenso.
+- **Orden**: primero el núcleo difícil e invisible, con un **SQL fino** adelantado en S11 para que cada ciclo cierre con algo visible. El JIT x86-64 queda en S22 porque necesita un IR de expresiones estable; el trabajo de bajo nivel entra ya en S4.
+- **Releases**: `v0.1` al cerrar el Ciclo B (10.000 kills, 0 pérdidas). `v1.0` al cerrar el Ciclo D (clúster de 3 nodos con caos real).
+
+## Arquitectura
+
+Workspace de Cargo con **un único binario** (`michi-cli` → `michi`) y el resto crates biblioteca. Dirección de dependencias estrictamente acíclica:
+
+```
+michi-core          (sin dependencias)
+michi-rng           (sin dependencias)
+michi-traits        → michi-core
+michi-sim           → michi-core, michi-rng, michi-traits
+michi-cli           → michi-sim                      [único binario]
+```
+
+Mapa de crates y dónde aterriza cada slice:
+
+| Crate | Responsabilidad | Slices |
+|---|---|---|
+| `michi-core` | Tipos base, `Delivery`, `Digest`, errores, config | S1 |
+| `michi-rng` | PCG32, `fork`, semillas reproducibles | S1 |
+| `michi-traits` | `Clock`/`Network`/`Storage`/`Consensus` + impls simuladas y reales | S1, S12 |
+| `michi-sim` | Event loop, cola `(at, seq)`, scheduler de caos, replay | S1, S14 |
+| `michi-verify` | Modelo de referencia, checker de linealizabilidad, property runner, fuzzer, model checker | S2, S3, S25 |
+| `michi-wal` | WAL, CRC32C, group commit, replay | S4, S5 |
+| `michi-storage` | MemTable, SSTables, bloom, compaction, índices, motor columnar | S5, S6, S23 |
+| `michi-txn` | MVCC, TSO, SSI, 2PC, HLC | S8–S10, S18 |
+| `michi-raft` | Consenso, log, snapshots, membership | S13–S15 |
+| `michi-net` | Transporte, gossip, cifrado, anti-entropy | S12, S16 |
+| `michi-sql` | Parser, binder, optimizador, ejecución | S11, S20, S21 |
+| `michi-codegen` | JIT x86-64, instruction selection, register allocation | S22 |
+| `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
+| `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
+
+Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+
+## Reglas fijas
+
+1. Un solo repo, un solo binario.
+2. Traits `Clock`, `Network`, `Storage` desde el día 1, con implementación simulada y real.
+3. Cada slice termina con `cargo test` verde **y un comando de una línea que lo demuestra**.
+4. «Enorme» = el mismo camino `put → WAL → disco → réplica → consulta → verificación` haciéndose más profundo; nunca capas horizontales a medio hacer.
+5. Nunca se cierra una racha a mitad de slice. Si la racha se acaba, se corta en el último hito verde.
+6. **Protocolo de pausa**: al cerrar una racha se actualiza `STATUS` con el último slice, el seed del último fallo, el siguiente slice y su entrada. Al volver, se ejecuta el comando de demostración antes de leer una sola línea de código. Si no funciona, se arregla antes de avanzar.
+
+## Roadmap por ciclos
+
+### Ciclo A · El oracle antes que el código
+
+- **S1** PRNG propio (PCG32 con `fork` por subsistema), traits `Clock`/`Network`/`Storage` con implementaciones simuladas, cola de eventos determinista ordenada por `(at, seq)`, event loop con semilla y digest de la ejecución. *(cerrado)*
+- **S2** Modelo KV de referencia ejecutable + checker de linealizabilidad sobre historias de invocación/respuesta + contraejemplo mínimo.
+- **S3** Property runner propio, `michi verify --seed N`, golden de historias y mutation test del checker: romper el modelo a propósito y comprobar que el checker falla.
+- *Cierre visible*: `michi verify --seed 42` imprime un veredicto y un contraejemplo mínimo.
+
+### Ciclo B · Un nodo que no miente → `v0.1`
+
+- **S4** CRC32C/xxHash propios, varint, formato binario versionado con golden files, syscalls crudos para `fsync`/`mmap`, SIMD en el bitpacking.
+- **S5** WAL + group commit + skiplist/MemTable + replay tras reinicio.
+- **S6** SSTables por bloques, bloom filters, índice sparse, flush, merge de niveles y compaction.
+- **S7** Inyección de fallas por syscall, 10.000 kills y corrupción por checksum.
+- *Cierre visible*: `michi bench crash --seed 42` → «0 pérdidas, 0 lecturas corruptas».
+
+### Ciclo C · Transacciones y primera superficie visible
+
+- **S8** MVCC + TSO + snapshot isolation.
+- **S9** SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones.
+- **S10** Historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI.
+- **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado.
+- *Cierre visible*: `michi shell` con consultas reales sobre el nodo durable.
+
+### Ciclo D · Consenso y clúster real → `v1.0`
+
+- **S12** Transporte propio (framing, flow control) + implementaciones simulada y real de los traits.
+- **S13** Raft: elección, log, `term/vote` persistentes, snapshots y read leases.
+- **S14** Simulador de caos: particiones, delays, restarts y clock skew; invariantes de Raft chequeadas en runtime; miles de semillas reproducibles.
+- **S15** Joint consensus, membership, learners y witnesses.
+- **S16** Procesos reales: gossip sin DNS, failure detector phi-accrual, ChaCha20-Poly1305 con claves rotadas, Merkle anti-entropy, hinted handoff y read repair.
+- *Cierre visible*: `michi chaos --nodes 3 --kill-random --partition --hours 24` → cero violaciones, cada falla reproducible.
+
+### Ciclo E · Escala y lenguaje completo
+
+- **S17** Sharding rango/hash + split/merge en caliente + rebalanceo online.
+- **S18** 2PC + Percolator + HLC + global secondary indexes + quórums flexibles.
+- **S19** Geo-particionamiento, follower reads, multi-región y escrow/CRDTs.
+- **S20** SQL completo: binder, catálogo, tipos numéricos exactos, CTEs, window functions, UDFs, DDL y migraciones.
+- **S21** Optimizador por costos con histogramas y sketches propios, ejecución vectorizada, `EXPLAIN (ANALYZE, TRACE)`, wire protocol propio (+ Postgres), import/export y YCSB/TPC-C propios.
+- *Cierre visible*: `psql` se conecta y TPC-C es correcto.
+
+### Ciclo F · Motores y verificación
+
+- **S22** Codegen x86-64 propio (instruction selection + register allocation) verificado contra el intérprete en 100k expresiones.
+- **S23** Motor columnar + Elias-Fano/LZ4-like/dictionary + índices invertido/R-tree/HNSW → HTAP.
+- **S24** Cifrado en reposo, deduplicación, snapshots incrementales, PITR, scrub continuo y cadenas tamper-evident.
+- **S25** Model checker con reducción de orden parcial, spec TLA+-like ejecutable, fuzzer propio, replay de bugs, `doctor`, `ui`, métricas y tracing distribuido.
+- **S26** Modo núcleo: `#![no_std]`, allocator propio, syscalls crudos y binario estático sin libc, con **el mismo `put` de S2** verificado por **el mismo checker**.
+- *Cierre visible*: `ldd` → «not a dynamic executable».
+
+### Ciclo G · Lo inagotable
+
+EPaxos, geo-replicación libre de conflictos, índices aprendidos, almacenamiento desagregado, modo embebido, drivers sobre el wire protocol, especificación pública del formato de disco, benchmarks externos y write-up. Sin slices: se abre cuando F se cierra.
+
+## Escala
+
+~26 slices, ~15 crates, seis cifras de líneas, un binario que no necesita nada más que un kernel Linux. El proyecto no muere por dificultad sino por amplitud; la regla del slice vertical es la única defensa.
