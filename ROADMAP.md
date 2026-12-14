@@ -28,7 +28,7 @@ Workspace de Cargo con **un único binario** (`michi-cli` → `michi`) y el rest
 ```
 michi-core          (sin dependencias)
 michi-rng           (sin dependencias)
-michi-verify        (sin dependencias)
+michi-verify        → michi-core, michi-rng
 michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
 michi-cli           → michi-sim, michi-verify       [único binario]
@@ -63,6 +63,7 @@ Actualmente existen 6 crates. Los crates aún no creados se agregan con `members
 4. «Enorme» = el mismo camino `put → WAL → disco → réplica → consulta → verificación` haciéndose más profundo; nunca capas horizontales a medio hacer.
 5. Nunca se cierra una racha a mitad de slice. Si la racha se acaba, se corta en el último hito verde.
 6. **Protocolo de pausa**: al cerrar una racha se actualiza `STATUS` con el último slice, el seed del último fallo, el siguiente slice y su entrada. Al volver, se ejecuta el comando de demostración antes de leer una sola línea de código. Si no funciona, se arregla antes de avanzar.
+7. **Drive siempre**: al cerrar cada slice se reempaqueta `.git` y se sube a Drive en `/michi-db/michi-db-git.tar.gz`, archivando la copia anterior como `michi-db-git-s<N>.tar.gz`.
 
 ## Roadmap por ciclos
 
@@ -70,8 +71,8 @@ Actualmente existen 6 crates. Los crates aún no creados se agregan con `members
 
 - **S1** PRNG propio (PCG32 con `fork` por subsistema), traits `Clock`/`Network`/`Storage` con implementaciones simuladas, cola de eventos determinista ordenada por `(at, seq)`, event loop con semilla y digest de la ejecución. *(cerrado)*
 - **S2** Modelo KV de referencia ejecutable + checker de linealizabilidad sobre historias de invocación/respuesta + contraejemplo mínimo. *(cerrado)*
-- **S3** Property runner propio, `michi verify --seed N`, golden de historias y mutation test del checker: romper el modelo a propósito y comprobar que el checker falla.
-- *Cierre visible*: `michi verify --seed 42` imprime un veredicto y un contraejemplo mínimo.
+- **S3** Property runner propio, `michi verify --seed N`, golden de historias y mutation test del checker: romper el modelo a propósito y comprobar que el checker falla. *(cerrado)*
+- *Cierre visible*: `michi verify --seed 42` imprime el reporte de propiedades con `status: OK`; `michi verify --demo` muestra el contraejemplo mínimo.
 
 ### Ciclo B · Un nodo que no miente → `v0.1`
 
