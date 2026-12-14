@@ -1,0 +1,12 @@
+[package]
+name = "michi-cli"
+version = "0.1.0"
+edition = "2021"
+description = "The single michi-db binary"
+
+[[bin]]
+name = "michi"
+path = "src/main.rs"
+
+[dependencies]
+michi-sim = { path = "../michi-sim" }
