@@ -2,4 +2,8 @@
 name = "michi-verify"
 version = "0.1.0"
 edition = "2021"
-description = "Executable reference model, linearizability checker and minimal counterexample for michi-db"
+description = "Reference model, linearizability checker, golden histories and property runner for michi-db"
+
+[dependencies]
+michi-core = { path = "../michi-core" }
+michi-rng = { path = "../michi-rng" }

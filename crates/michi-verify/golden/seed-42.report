@@ -1,0 +1,5 @@
+seed=42 cases=100 accepted=100 violations=100 minimal=100 subsequences=100 digest=e96bb8f25f214642
+mutant blind_get=caught
+mutant no_write=caught
+mutant always_present=caught
+mutant flip_value=caught

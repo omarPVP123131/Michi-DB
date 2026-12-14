@@ -1,5 +1,8 @@
 use michi_sim::Sim;
-use michi_verify::{check_kv, Event, Op, Reply, Verdict};
+use michi_verify::{
+    check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
+    DEFAULT_CASES, HISTORY_OPS,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,39 +23,68 @@ fn main() {
                 sim.dropped()
             );
         }
-        "verify" => {
-            let history = demo_history();
-            let verdict = check_kv(&history);
-            println!("history: {} events", history.len());
-            match verdict {
-                Verdict::Linearizable { order } => {
-                    println!("verdict: LINEARIZABLE (order: {:?})", order);
-                }
-                Verdict::Violation { counterexample } => {
-                    println!("verdict: VIOLATION");
-                    println!("minimal counterexample: {} events", counterexample.len());
-                    for (index, event) in counterexample.iter().enumerate() {
-                        println!("  {:>2}: {:?}", index, event);
-                    }
-                }
-                Verdict::Invalid(error) => {
-                    println!("verdict: INVALID ({:?})", error);
-                    std::process::exit(2);
-                }
-            }
-            let control = vec![
-                Event::invoke(1, Op::Put(b"k".to_vec(), b"v".to_vec())),
-                Event::respond(1, Reply::Put),
-                Event::invoke(2, Op::Get(b"k".to_vec())),
-                Event::respond(2, Reply::Get(Some(b"v".to_vec()))),
-            ];
-            println!("control: {:?}", check_kv(&control));
-        }
+        "verify" => run_verify(&args),
         _ => {
-            eprintln!("usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify");
+            eprintln!(
+                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo]"
+            );
             std::process::exit(2);
         }
     }
+}
+
+fn run_verify(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let cases = flag(args, "--cases", DEFAULT_CASES as u64) as usize;
+
+    if args.iter().any(|a| a == "--render") {
+        print!("{}", render_history(seed, &generate_history(seed, HISTORY_OPS)));
+        return;
+    }
+    if args.iter().any(|a| a == "--demo") {
+        run_demo();
+        return;
+    }
+
+    let report = run_properties(seed, cases);
+    if args.iter().any(|a| a == "--report") {
+        print!("{}", report.render());
+        return;
+    }
+    print!("{}", report.render());
+    println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+    if !report.is_ok() {
+        std::process::exit(1);
+    }
+}
+
+fn run_demo() {
+    let history = demo_history();
+    let verdict = check_kv(&history);
+    println!("history: {} events", history.len());
+    match verdict {
+        Verdict::Linearizable { order } => {
+            println!("verdict: LINEARIZABLE (order: {:?})", order);
+        }
+        Verdict::Violation { counterexample } => {
+            println!("verdict: VIOLATION");
+            println!("minimal counterexample: {} events", counterexample.len());
+            for (index, event) in counterexample.iter().enumerate() {
+                println!("  {:>2}: {:?}", index, event);
+            }
+        }
+        Verdict::Invalid(error) => {
+            println!("verdict: INVALID ({:?})", error);
+            std::process::exit(2);
+        }
+    }
+    let control = vec![
+        Event::invoke(1, Op::Put(b"k".to_vec(), b"v".to_vec())),
+        Event::respond(1, Reply::Put),
+        Event::invoke(2, Op::Get(b"k".to_vec())),
+        Event::respond(2, Reply::Get(Some(b"v".to_vec()))),
+    ];
+    println!("control: {:?}", check_kv(&control));
 }
 
 fn demo_history() -> Vec<Event> {

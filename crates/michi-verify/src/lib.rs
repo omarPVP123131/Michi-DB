@@ -1,5 +1,12 @@
 use std::collections::{BTreeMap, HashSet};
 
+pub mod properties;
+
+pub use properties::{
+    generate_history, render_history, render_verdict, run_properties, Mutant, MutantKind,
+    PropertyReport, DEFAULT_CASES, HISTORY_OPS,
+};
+
 pub type OpId = u64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
