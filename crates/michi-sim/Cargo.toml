@@ -1,0 +1,10 @@
+[package]
+name = "michi-sim"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic seeded event loop and chaos scheduler for michi-db"
+
+[dependencies]
+michi-core = { path = "../michi-core" }
+michi-rng = { path = "../michi-rng" }
+michi-traits = { path = "../michi-traits" }
