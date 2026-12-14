@@ -28,9 +28,10 @@ Workspace de Cargo con **un único binario** (`michi-cli` → `michi`) y el rest
 ```
 michi-core          (sin dependencias)
 michi-rng           (sin dependencias)
+michi-verify        (sin dependencias)
 michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
-michi-cli           → michi-sim                      [único binario]
+michi-cli           → michi-sim, michi-verify       [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -52,7 +53,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 6 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -68,7 +69,7 @@ Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el 
 ### Ciclo A · El oracle antes que el código
 
 - **S1** PRNG propio (PCG32 con `fork` por subsistema), traits `Clock`/`Network`/`Storage` con implementaciones simuladas, cola de eventos determinista ordenada por `(at, seq)`, event loop con semilla y digest de la ejecución. *(cerrado)*
-- **S2** Modelo KV de referencia ejecutable + checker de linealizabilidad sobre historias de invocación/respuesta + contraejemplo mínimo.
+- **S2** Modelo KV de referencia ejecutable + checker de linealizabilidad sobre historias de invocación/respuesta + contraejemplo mínimo. *(cerrado)*
 - **S3** Property runner propio, `michi verify --seed N`, golden de historias y mutation test del checker: romper el modelo a propósito y comprobar que el checker falla.
 - *Cierre visible*: `michi verify --seed 42` imprime un veredicto y un contraejemplo mínimo.
 
