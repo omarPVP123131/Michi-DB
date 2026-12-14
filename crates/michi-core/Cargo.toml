@@ -1,0 +1,5 @@
+[package]
+name = "michi-core"
+version = "0.1.0"
+edition = "2021"
+description = "Foundational types, Delivery and execution Digest for michi-db"
