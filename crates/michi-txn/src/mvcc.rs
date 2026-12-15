@@ -17,6 +17,14 @@ pub struct Version {
     pub value: VersionValue,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GcReport {
+    pub watermark_ts: Timestamp,
+    pub versions_removed: usize,
+    pub tombstones_reclaimed: usize,
+    pub versions_remaining: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct MvccStore {
     versions: BTreeMap<Vec<u8>, Vec<Version>>,
@@ -115,6 +123,40 @@ impl MvccStore {
     pub fn max_commit_ts(&self) -> Timestamp {
         self.max_commit_ts
     }
+
+    pub fn gc(&mut self, watermark_ts: Timestamp) -> GcReport {
+        let mut versions_removed = 0usize;
+        let mut tombstones_reclaimed = 0usize;
+        let mut empty_keys = Vec::new();
+
+        for (key, chain) in self.versions.iter_mut() {
+            let visible_count = chain.partition_point(|v| v.commit_ts <= watermark_ts);
+            if visible_count > 1 {
+                let drop_n = visible_count - 1;
+                chain.drain(0..drop_n);
+                versions_removed += drop_n;
+            }
+            if chain.len() == 1
+                && chain[0].commit_ts <= watermark_ts
+                && chain[0].value == VersionValue::Delete
+            {
+                empty_keys.push(key.clone());
+                versions_removed += 1;
+                tombstones_reclaimed += 1;
+            }
+        }
+
+        for key in empty_keys {
+            self.versions.remove(&key);
+        }
+
+        GcReport {
+            watermark_ts,
+            versions_removed,
+            tombstones_reclaimed,
+            versions_remaining: self.version_count(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -165,5 +207,24 @@ mod tests {
             ]
         );
         assert_eq!(store.version_count(), 5);
+    }
+
+    #[test]
+    fn gc_prunes_obsolete_versions_and_reclaims_sole_tombstones() {
+        let mut store = MvccStore::new();
+        store.apply_commit(1, 10, &[(b"a".to_vec(), VersionValue::Put(b"v1".to_vec()))]);
+        store.apply_commit(2, 20, &[(b"a".to_vec(), VersionValue::Put(b"v2".to_vec()))]);
+        store.apply_commit(3, 30, &[(b"a".to_vec(), VersionValue::Put(b"v3".to_vec()))]);
+        store.apply_commit(4, 15, &[(b"dead".to_vec(), VersionValue::Put(b"x".to_vec()))]);
+        store.apply_commit(5, 25, &[(b"dead".to_vec(), VersionValue::Delete)]);
+
+        let rep = store.gc(25);
+        assert_eq!(rep.versions_removed, 3);
+        assert_eq!(rep.tombstones_reclaimed, 1);
+        assert_eq!(rep.versions_remaining, 2);
+        assert_eq!(store.read(b"a", 25), Some(b"v2".to_vec()));
+        assert_eq!(store.read(b"a", 30), Some(b"v3".to_vec()));
+        assert_eq!(store.read(b"dead", 25), None);
+        assert_eq!(store.key_count(), 1);
     }
 }

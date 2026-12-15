@@ -1,6 +1,6 @@
 use michi_sim::Sim;
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
-use michi_txn::selftest_txn;
+use michi_txn::{selftest_ssi, selftest_txn};
 use michi_verify::{
     check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
     DEFAULT_CASES, HISTORY_OPS,
@@ -205,6 +205,24 @@ fn run_txn(args: &[String]) {
     let seed = flag(args, "--seed", 42);
     let txns = flag(args, "--txns", 300) as usize;
     let mut path = std::env::temp_dir();
+    if args.iter().any(|a| a == "--ssi") {
+        path.push(format!("michi-ssi-selftest-{}.wal", std::process::id()));
+        let bytes = path.to_string_lossy().into_owned();
+        match selftest_ssi(bytes.as_bytes(), seed, txns) {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("ssi selftest failed: {:?}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     path.push(format!("michi-txn-selftest-{}.wal", std::process::id()));
     let bytes = path.to_string_lossy().into_owned();
     match selftest_txn(bytes.as_bytes(), seed, txns) {

@@ -1,10 +1,12 @@
+pub mod lock;
 pub mod mvcc;
 pub mod tso;
 pub mod txn;
 
-pub use mvcc::{MvccStore, TxnId, Version, VersionValue};
+pub use lock::{LockManager, LockMode, LockOutcome, WaitForGraph};
+pub use mvcc::{GcReport, MvccStore, TxnId, Version, VersionValue};
 pub use tso::{Timestamp, Tso};
 pub use txn::{
-    selftest_txn, IsolationLevel, Txn, TxnError, TxnManager, TxnSelftestReport, TxnStats,
-    TxnStatus,
+    selftest_ssi, selftest_txn, IsolationLevel, SsiSelftestReport, Txn, TxnError, TxnManager,
+    TxnSelftestReport, TxnStats, TxnStatus,
 };

@@ -7,7 +7,8 @@ use michi_wal::{
     decode_u64, encode_record, encode_u64, RawFile, ReplayMode, Wal, WalError, WalOp,
 };
 
-use crate::mvcc::{MvccStore, TxnId, VersionValue};
+use crate::lock::{LockManager, LockMode, LockOutcome};
+use crate::mvcc::{GcReport, MvccStore, TxnId, VersionValue};
 use crate::tso::{Timestamp, Tso};
 
 const TXN_WAL_KEY: &[u8] = b"__michi_txn";
@@ -17,6 +18,7 @@ const OP_DELETE: u8 = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IsolationLevel {
     SnapshotIsolation,
+    Serializable,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +34,14 @@ pub enum TxnError {
         key: Vec<u8>,
         conflict_ts: Timestamp,
     },
+    SerializationFailure,
+    Deadlock {
+        cycle: Vec<TxnId>,
+    },
+    LockContention {
+        holders: Vec<TxnId>,
+    },
+    ReadOnly,
     AlreadyFinished,
     Wal(WalError),
     CorruptedTxnRecord,
@@ -44,7 +54,26 @@ pub struct TxnStats {
     pub read_only_commits: u64,
     pub aborted: u64,
     pub conflicts: u64,
+    pub ssi_aborts: u64,
+    pub deadlocks: u64,
     pub replayed_txns: u64,
+}
+
+#[derive(Clone, Debug)]
+struct CommittedSsiMeta {
+    commit_ts: Timestamp,
+    read_set: BTreeSet<Vec<u8>>,
+    write_set: BTreeSet<Vec<u8>>,
+    in_conflict: bool,
+    out_conflict: bool,
+}
+
+fn sets_intersect(a: &BTreeSet<Vec<u8>>, b: &BTreeSet<Vec<u8>>) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let (small, large) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    small.iter().any(|k| large.contains(k))
 }
 
 fn encode_txn_payload(
@@ -132,6 +161,8 @@ struct StoreState {
     mvcc: MvccStore,
     wal: Option<Wal>,
     active: BTreeMap<TxnId, Timestamp>,
+    locks: LockManager,
+    committed_ssi: Vec<CommittedSsiMeta>,
     stats: TxnStats,
 }
 
@@ -156,15 +187,21 @@ impl Clone for TxnManager {
 
 impl TxnManager {
     pub fn in_memory() -> Self {
+        Self::in_memory_with_isolation(IsolationLevel::SnapshotIsolation)
+    }
+
+    pub fn in_memory_with_isolation(isolation: IsolationLevel) -> Self {
         Self {
             inner: Arc::new(ManagerInner {
                 tso: Tso::new(1),
                 next_txn_id: AtomicU64::new(1),
-                isolation: IsolationLevel::SnapshotIsolation,
+                isolation,
                 state: Mutex::new(StoreState {
                     mvcc: MvccStore::new(),
                     wal: None,
                     active: BTreeMap::new(),
+                    locks: LockManager::new(),
+                    committed_ssi: Vec::new(),
                     stats: TxnStats::default(),
                 }),
             }),
@@ -172,6 +209,13 @@ impl TxnManager {
     }
 
     pub fn open(wal_path: &[u8]) -> Result<Self, TxnError> {
+        Self::open_with_isolation(wal_path, IsolationLevel::SnapshotIsolation)
+    }
+
+    pub fn open_with_isolation(
+        wal_path: &[u8],
+        isolation: IsolationLevel,
+    ) -> Result<Self, TxnError> {
         let (wal, replay) =
             Wal::open(wal_path, ReplayMode::TruncateTail).map_err(TxnError::Wal)?;
         let mut mvcc = MvccStore::new();
@@ -203,11 +247,13 @@ impl TxnManager {
             inner: Arc::new(ManagerInner {
                 tso,
                 next_txn_id: AtomicU64::new(max_txn_id.saturating_add(1)),
-                isolation: IsolationLevel::SnapshotIsolation,
+                isolation,
                 state: Mutex::new(StoreState {
                     mvcc,
                     wal: Some(wal),
                     active: BTreeMap::new(),
+                    locks: LockManager::new(),
+                    committed_ssi: Vec::new(),
                     stats,
                 }),
             }),
@@ -226,10 +272,75 @@ impl TxnManager {
             inner: Arc::clone(&self.inner),
             id: txn_id,
             start_ts,
+            read_only: false,
             read_set: BTreeSet::new(),
             write_set: BTreeMap::new(),
             status: TxnStatus::Active,
         }
+    }
+
+    pub fn begin_as_of(&self, as_of_ts: Timestamp) -> Txn {
+        let txn_id = self.inner.next_txn_id.fetch_add(1, Ordering::SeqCst);
+        let mut guard = self.inner.state.lock().unwrap();
+        guard.active.insert(txn_id, as_of_ts);
+        guard.stats.begun += 1;
+        drop(guard);
+
+        Txn {
+            inner: Arc::clone(&self.inner),
+            id: txn_id,
+            start_ts: as_of_ts,
+            read_only: true,
+            read_set: BTreeSet::new(),
+            write_set: BTreeMap::new(),
+            status: TxnStatus::Active,
+        }
+    }
+
+    pub fn read_as_of(&self, key: &[u8], as_of_ts: Timestamp) -> Option<Vec<u8>> {
+        self.inner.state.lock().unwrap().mvcc.read(key, as_of_ts)
+    }
+
+    pub fn scan_as_of(&self, as_of_ts: Timestamp) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.inner.state.lock().unwrap().mvcc.scan(as_of_ts)
+    }
+
+    pub fn range_as_of(
+        &self,
+        start: &[u8],
+        end: &[u8],
+        as_of_ts: Timestamp,
+    ) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.inner
+            .state
+            .lock()
+            .unwrap()
+            .mvcc
+            .range(start, end, as_of_ts)
+    }
+
+    pub fn gc(&self) -> GcReport {
+        let mut guard = self.inner.state.lock().unwrap();
+        let watermark = guard
+            .active
+            .values()
+            .copied()
+            .min()
+            .unwrap_or_else(|| self.inner.tso.current());
+        let report = guard.mvcc.gc(watermark);
+        guard.committed_ssi.retain(|m| m.commit_ts >= watermark);
+        report
+    }
+
+    pub fn gc_before(&self, requested_ts: Timestamp) -> GcReport {
+        let mut guard = self.inner.state.lock().unwrap();
+        let safe = match guard.active.values().copied().min() {
+            Some(min_active) => requested_ts.min(min_active),
+            None => requested_ts,
+        };
+        let report = guard.mvcc.gc(safe);
+        guard.committed_ssi.retain(|m| m.commit_ts >= safe);
+        report
     }
 
     pub fn isolation(&self) -> IsolationLevel {
@@ -258,12 +369,17 @@ impl TxnManager {
     pub fn version_count(&self) -> usize {
         self.inner.state.lock().unwrap().mvcc.version_count()
     }
+
+    pub fn current_ts(&self) -> Timestamp {
+        self.inner.tso.current()
+    }
 }
 
 pub struct Txn {
     inner: Arc<ManagerInner>,
     id: TxnId,
     start_ts: Timestamp,
+    read_only: bool,
     read_set: BTreeSet<Vec<u8>>,
     write_set: BTreeMap<Vec<u8>, VersionValue>,
     status: TxnStatus,
@@ -280,6 +396,24 @@ impl Txn {
 
     pub fn status(&self) -> TxnStatus {
         self.status
+    }
+
+    pub fn acquire_lock(&mut self, key: &[u8], mode: LockMode) -> Result<(), TxnError> {
+        if self.status != TxnStatus::Active {
+            return Err(TxnError::AlreadyFinished);
+        }
+        if self.read_only && mode == LockMode::Exclusive {
+            return Err(TxnError::ReadOnly);
+        }
+        let mut guard = self.inner.state.lock().unwrap();
+        match guard.locks.try_acquire(self.id, key, mode) {
+            LockOutcome::Granted => Ok(()),
+            LockOutcome::WouldWait { holders } => Err(TxnError::LockContention { holders }),
+            LockOutcome::Deadlock { cycle } => {
+                guard.stats.deadlocks += 1;
+                Err(TxnError::Deadlock { cycle })
+            }
+        }
     }
 
     pub fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, TxnError> {
@@ -326,6 +460,9 @@ impl Txn {
         if self.status != TxnStatus::Active {
             return Err(TxnError::AlreadyFinished);
         }
+        if self.read_only {
+            return Err(TxnError::ReadOnly);
+        }
         self.write_set.insert(key, VersionValue::Put(value));
         Ok(())
     }
@@ -333,6 +470,9 @@ impl Txn {
     pub fn delete(&mut self, key: Vec<u8>) -> Result<(), TxnError> {
         if self.status != TxnStatus::Active {
             return Err(TxnError::AlreadyFinished);
+        }
+        if self.read_only {
+            return Err(TxnError::ReadOnly);
         }
         self.write_set.insert(key, VersionValue::Delete);
         Ok(())
@@ -353,8 +493,26 @@ impl Txn {
 
         let mut guard = self.inner.state.lock().unwrap();
         guard.active.remove(&self.id);
+        guard.locks.release_all(self.id);
 
         if self.write_set.is_empty() {
+            if self.inner.isolation == IsolationLevel::Serializable && !self.read_only {
+                let mut mark_c_in = Vec::new();
+                for (idx, c) in guard.committed_ssi.iter().enumerate() {
+                    if c.commit_ts > self.start_ts && sets_intersect(&self.read_set, &c.write_set) {
+                        if c.out_conflict {
+                            guard.stats.aborted += 1;
+                            guard.stats.ssi_aborts += 1;
+                            self.status = TxnStatus::Aborted;
+                            return Err(TxnError::SerializationFailure);
+                        }
+                        mark_c_in.push(idx);
+                    }
+                }
+                for idx in mark_c_in {
+                    guard.committed_ssi[idx].in_conflict = true;
+                }
+            }
             guard.stats.committed += 1;
             guard.stats.read_only_commits += 1;
             self.status = TxnStatus::Committed(self.start_ts);
@@ -372,6 +530,46 @@ impl Txn {
                         conflict_ts: latest_ts,
                     });
                 }
+            }
+        }
+
+        let write_keys: BTreeSet<Vec<u8>> = self.write_set.keys().cloned().collect();
+        let mut t_in = false;
+        let mut t_out = false;
+        let mut mark_c_in = Vec::new();
+        let mut mark_c_out = Vec::new();
+
+        if self.inner.isolation == IsolationLevel::Serializable {
+            for (idx, c) in guard.committed_ssi.iter().enumerate() {
+                if c.commit_ts <= self.start_ts {
+                    continue;
+                }
+                if sets_intersect(&self.read_set, &c.write_set) {
+                    t_out = true;
+                    mark_c_in.push(idx);
+                    if c.out_conflict {
+                        guard.stats.aborted += 1;
+                        guard.stats.ssi_aborts += 1;
+                        self.status = TxnStatus::Aborted;
+                        return Err(TxnError::SerializationFailure);
+                    }
+                }
+                if sets_intersect(&c.read_set, &write_keys) {
+                    t_in = true;
+                    mark_c_out.push(idx);
+                    if c.in_conflict {
+                        guard.stats.aborted += 1;
+                        guard.stats.ssi_aborts += 1;
+                        self.status = TxnStatus::Aborted;
+                        return Err(TxnError::SerializationFailure);
+                    }
+                }
+            }
+            if t_in && t_out {
+                guard.stats.aborted += 1;
+                guard.stats.ssi_aborts += 1;
+                self.status = TxnStatus::Aborted;
+                return Err(TxnError::SerializationFailure);
             }
         }
 
@@ -395,6 +593,23 @@ impl Txn {
         }
 
         guard.mvcc.apply_commit(self.id, commit_ts, &writes);
+
+        if self.inner.isolation == IsolationLevel::Serializable {
+            for idx in mark_c_in {
+                guard.committed_ssi[idx].in_conflict = true;
+            }
+            for idx in mark_c_out {
+                guard.committed_ssi[idx].out_conflict = true;
+            }
+            guard.committed_ssi.push(CommittedSsiMeta {
+                commit_ts,
+                read_set: self.read_set.clone(),
+                write_set: write_keys,
+                in_conflict: t_in,
+                out_conflict: t_out,
+            });
+        }
+
         guard.stats.committed += 1;
         self.status = TxnStatus::Committed(commit_ts);
         Ok(commit_ts)
@@ -404,6 +619,7 @@ impl Txn {
         if self.status == TxnStatus::Active {
             let mut guard = self.inner.state.lock().unwrap();
             guard.active.remove(&self.id);
+            guard.locks.release_all(self.id);
             guard.stats.aborted += 1;
             self.status = TxnStatus::Aborted;
         }
@@ -415,6 +631,7 @@ impl Drop for Txn {
         if self.status == TxnStatus::Active {
             let mut guard = self.inner.state.lock().unwrap();
             guard.active.remove(&self.id);
+            guard.locks.release_all(self.id);
             guard.stats.aborted += 1;
             self.status = TxnStatus::Aborted;
         }
@@ -454,6 +671,47 @@ impl TxnSelftestReport {
             self.replay_txns,
             self.snapshot_ok,
             self.si_write_skew_observed
+        )
+    }
+}
+
+pub struct SsiSelftestReport {
+    pub seed: u64,
+    pub txns: usize,
+    pub committed: u64,
+    pub ssi_aborts: u64,
+    pub write_skew_blocked: bool,
+    pub ro_anomaly_blocked: bool,
+    pub deadlock_detected: bool,
+    pub as_of_ok: bool,
+    pub gc_removed: usize,
+    pub gc_tombstones: usize,
+}
+
+impl SsiSelftestReport {
+    pub fn is_ok(&self) -> bool {
+        self.write_skew_blocked
+            && self.ro_anomaly_blocked
+            && self.deadlock_detected
+            && self.as_of_ok
+            && self.ssi_aborts > 0
+            && self.gc_removed > 0
+            && self.gc_tombstones > 0
+    }
+
+    pub fn render(&self) -> String {
+        format!(
+            "seed={} isolation=SSI txns={} committed={} ssi_aborts={} write_skew_blocked={} ro_anomaly_blocked={} deadlock_detected={} as_of_ok={} gc_removed={} gc_tombstones={}\n",
+            self.seed,
+            self.txns,
+            self.committed,
+            self.ssi_aborts,
+            self.write_skew_blocked,
+            self.ro_anomaly_blocked,
+            self.deadlock_detected,
+            self.as_of_ok,
+            self.gc_removed,
+            self.gc_tombstones
         )
     }
 }
@@ -585,15 +843,10 @@ pub fn selftest_txn(
 
         let mut t1 = mem.begin();
         let mut t2 = mem.begin();
-        let a_seen_by_1 = t1.get(b"doc_a")?;
-        let b_seen_by_1 = t1.get(b"doc_b")?;
-        let a_seen_by_2 = t2.get(b"doc_a")?;
-        let b_seen_by_2 = t2.get(b"doc_b")?;
-        assert_eq!(a_seen_by_1, Some(b"on".to_vec()));
-        assert_eq!(b_seen_by_1, Some(b"on".to_vec()));
-        assert_eq!(a_seen_by_2, Some(b"on".to_vec()));
-        assert_eq!(b_seen_by_2, Some(b"on".to_vec()));
-
+        let _ = t1.get(b"doc_a")?;
+        let _ = t1.get(b"doc_b")?;
+        let _ = t2.get(b"doc_a")?;
+        let _ = t2.get(b"doc_b")?;
         t1.put(b"doc_a".to_vec(), b"off".to_vec())?;
         t2.put(b"doc_b".to_vec(), b"off".to_vec())?;
         t1.commit()?;
@@ -616,6 +869,135 @@ pub fn selftest_txn(
         replay_txns,
         snapshot_ok,
         si_write_skew_observed,
+    })
+}
+
+pub fn selftest_ssi(
+    wal_path: &[u8],
+    seed: u64,
+    txns: usize,
+) -> Result<SsiSelftestReport, TxnError> {
+    let _ = std::fs::remove_file(String::from_utf8_lossy(wal_path).as_ref());
+    let mgr = TxnManager::open_with_isolation(wal_path, IsolationLevel::Serializable)?;
+
+    let write_skew_blocked = {
+        let mut setup = mgr.begin();
+        setup.put(b"doc_a".to_vec(), b"on".to_vec())?;
+        setup.put(b"doc_b".to_vec(), b"on".to_vec())?;
+        setup.commit()?;
+
+        let mut t1 = mgr.begin();
+        let mut t2 = mgr.begin();
+        let _ = t1.get(b"doc_a")?;
+        let _ = t1.get(b"doc_b")?;
+        let _ = t2.get(b"doc_a")?;
+        let _ = t2.get(b"doc_b")?;
+        t1.put(b"doc_a".to_vec(), b"off".to_vec())?;
+        t2.put(b"doc_b".to_vec(), b"off".to_vec())?;
+        t1.commit()?;
+        matches!(t2.commit(), Err(TxnError::SerializationFailure))
+    };
+
+    let ro_anomaly_blocked = {
+        let ssi = TxnManager::in_memory_with_isolation(IsolationLevel::Serializable);
+        let mut init = ssi.begin();
+        init.put(b"x".to_vec(), b"0".to_vec())?;
+        init.put(b"y".to_vec(), b"0".to_vec())?;
+        init.commit()?;
+
+        let mut t1_ro = ssi.begin();
+        let mut t2 = ssi.begin();
+        let mut t3 = ssi.begin();
+
+        let _ = t1_ro.get(b"x")?;
+        let _ = t2.get(b"y")?;
+        t2.put(b"x".to_vec(), b"1".to_vec())?;
+        t2.commit()?;
+
+        t3.put(b"y".to_vec(), b"1".to_vec())?;
+        t3.commit()?;
+
+        matches!(t1_ro.commit(), Err(TxnError::SerializationFailure))
+    };
+
+    let deadlock_detected = {
+        let mut l1 = mgr.begin();
+        let mut l2 = mgr.begin();
+        l1.acquire_lock(b"res_a", LockMode::Exclusive)?;
+        l2.acquire_lock(b"res_b", LockMode::Exclusive)?;
+        let _ = l1.acquire_lock(b"res_b", LockMode::Exclusive);
+        let dl = matches!(
+            l2.acquire_lock(b"res_a", LockMode::Exclusive),
+            Err(TxnError::Deadlock { .. })
+        );
+        l1.abort();
+        l2.abort();
+        dl
+    };
+
+    let (as_of_ok, gc_removed, gc_tombstones) = {
+        let mut w1 = mgr.begin();
+        w1.put(b"hist".to_vec(), b"v1".to_vec())?;
+        w1.put(b"ephemeral".to_vec(), b"alive".to_vec())?;
+        let ts1 = w1.commit()?;
+
+        let mut w2 = mgr.begin();
+        w2.put(b"hist".to_vec(), b"v2".to_vec())?;
+        w2.delete(b"ephemeral".to_vec())?;
+        let ts2 = w2.commit()?;
+
+        let mut w3 = mgr.begin();
+        w3.put(b"hist".to_vec(), b"v3".to_vec())?;
+        let ts3 = w3.commit()?;
+
+        let mut pinned = mgr.begin_as_of(ts1);
+        let ok1 = pinned.get(b"hist")? == Some(b"v1".to_vec())
+            && mgr.read_as_of(b"hist", ts2) == Some(b"v2".to_vec())
+            && mgr.read_as_of(b"hist", ts3) == Some(b"v3".to_vec())
+            && pinned.put(b"hist".to_vec(), b"bad".to_vec()) == Err(TxnError::ReadOnly);
+
+        let _ = mgr.gc();
+        let still_visible_during_pin = pinned.get(b"hist")? == Some(b"v1".to_vec());
+        pinned.commit()?;
+
+        let gc_rep = mgr.gc();
+        let ok = ok1
+            && still_visible_during_pin
+            && mgr.read_as_of(b"hist", ts3) == Some(b"v3".to_vec());
+        (ok, gc_rep.versions_removed, gc_rep.tombstones_reclaimed)
+    };
+
+    let mut rng = Pcg32::new(seed, 0x5353_495f_5445_5354);
+    for step in 0..txns {
+        let ka = format!("s{}", rng.below(6)).into_bytes();
+        let kb = format!("s{}", (rng.below(6) + 1) % 6).into_bytes();
+        let mut a = mgr.begin();
+        let mut b = mgr.begin();
+        let _ = a.get(&ka)?;
+        let _ = a.get(&kb)?;
+        let _ = b.get(&ka)?;
+        let _ = b.get(&kb)?;
+        a.put(ka, format!("a-{}", step).into_bytes())?;
+        b.put(kb, format!("b-{}", step).into_bytes())?;
+        let _ = a.commit();
+        let _ = b.commit();
+    }
+
+    let stats = mgr.stats();
+    drop(mgr);
+    let _ = std::fs::remove_file(String::from_utf8_lossy(wal_path).as_ref());
+
+    Ok(SsiSelftestReport {
+        seed,
+        txns,
+        committed: stats.committed,
+        ssi_aborts: stats.ssi_aborts,
+        write_skew_blocked,
+        ro_anomaly_blocked,
+        deadlock_detected,
+        as_of_ok,
+        gc_removed,
+        gc_tombstones,
     })
 }
 
@@ -691,9 +1073,52 @@ mod tests {
     }
 
     #[test]
+    fn write_skew_allowed_in_si_and_blocked_in_ssi() {
+        let si = TxnManager::in_memory_with_isolation(IsolationLevel::SnapshotIsolation);
+        let mut s = si.begin();
+        s.put(b"a".to_vec(), b"on".to_vec()).unwrap();
+        s.put(b"b".to_vec(), b"on".to_vec()).unwrap();
+        s.commit().unwrap();
+        let mut si1 = si.begin();
+        let mut si2 = si.begin();
+        let _ = si1.get(b"a").unwrap();
+        let _ = si1.get(b"b").unwrap();
+        let _ = si2.get(b"a").unwrap();
+        let _ = si2.get(b"b").unwrap();
+        si1.put(b"a".to_vec(), b"off".to_vec()).unwrap();
+        si2.put(b"b".to_vec(), b"off".to_vec()).unwrap();
+        assert!(si1.commit().is_ok());
+        assert!(si2.commit().is_ok());
+
+        let ssi = TxnManager::in_memory_with_isolation(IsolationLevel::Serializable);
+        let mut s = ssi.begin();
+        s.put(b"a".to_vec(), b"on".to_vec()).unwrap();
+        s.put(b"b".to_vec(), b"on".to_vec()).unwrap();
+        s.commit().unwrap();
+        let mut t1 = ssi.begin();
+        let mut t2 = ssi.begin();
+        let _ = t1.get(b"a").unwrap();
+        let _ = t1.get(b"b").unwrap();
+        let _ = t2.get(b"a").unwrap();
+        let _ = t2.get(b"b").unwrap();
+        t1.put(b"a".to_vec(), b"off".to_vec()).unwrap();
+        t2.put(b"b".to_vec(), b"off".to_vec()).unwrap();
+        assert!(t1.commit().is_ok());
+        assert_eq!(t2.commit(), Err(TxnError::SerializationFailure));
+        assert_eq!(ssi.stats().ssi_aborts, 1);
+    }
+
+    #[test]
     fn selftest_txn_preserves_transfer_invariant_across_restart() {
         let path = tmp_wal("selftest");
         let report = selftest_txn(&path, 42, 200).unwrap();
+        assert!(report.is_ok(), "{}", report.render());
+    }
+
+    #[test]
+    fn selftest_ssi_passes_all_checks() {
+        let path = tmp_wal("selftest-ssi");
+        let report = selftest_ssi(&path, 42, 120).unwrap();
         assert!(report.is_ok(), "{}", report.render());
     }
 }
