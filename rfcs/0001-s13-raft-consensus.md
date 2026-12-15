@@ -1,6 +1,6 @@
 # RFC-0001: Consenso Raft (`michi-raft`) — S13
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S13 (Ciclo D → `v1.0`)
 - **Crate(s)**: `michi-raft` (nuevo), `michi-cli`
 - **Autor**: Omar Palomares
