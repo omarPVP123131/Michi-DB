@@ -1,6 +1,6 @@
 # RFC-0003: Joint Consensus, Membership Dinámico, Learners y Witnesses (`michi-raft`) — S15
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S15 (Ciclo D → `v1.0`)
 - **Crate(s)**: `michi-raft`, `michi-cli`
 - **Autor**: Omar Palomares

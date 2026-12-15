@@ -102,7 +102,7 @@ Actualmente existen 12 crates. Los crates aún no creados se agregan con `member
 - **S12** Transporte propio (framing, flow control) + implementaciones simulada y real de los traits. *(cerrado)*
 - **S13** Raft: elección, log, `term/vote` persistentes, snapshots y read leases. *(cerrado — RFC-0001)*
 - **S14** Simulador de caos: particiones, delays, restarts y clock skew; invariantes de Raft chequeadas en runtime; miles de semillas reproducibles. *(cerrado — RFC-0002)*
-- **S15** Joint consensus, membership, learners y witnesses.
+- **S15** Joint consensus, membership, learners y witnesses. *(cerrado — RFC-0003)*
 - **S16** Procesos reales: gossip sin DNS, failure detector phi-accrual, ChaCha20-Poly1305 con claves rotadas, Merkle anti-entropy, hinted handoff y read repair.
 - *Cierre visible*: `michi chaos --nodes 3 --kill-random --partition --hours 24` → cero violaciones, cada falla reproducible.
 
