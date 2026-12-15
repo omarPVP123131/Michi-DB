@@ -35,7 +35,8 @@ michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
 michi-txn           → michi-rng, michi-wal, michi-verify
 michi-sql           → michi-txn
-michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql   [único binario]
+michi-net           → michi-core, michi-traits, michi-wal
+michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net   [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -57,7 +58,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 10 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 11 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -96,7 +97,7 @@ Actualmente existen 10 crates. Los crates aún no creados se agregan con `member
 
 ### Ciclo D · Consenso y clúster real → `v1.0`
 
-- **S12** Transporte propio (framing, flow control) + implementaciones simulada y real de los traits.
+- **S12** Transporte propio (framing, flow control) + implementaciones simulada y real de los traits. *(cerrado)*
 - **S13** Raft: elección, log, `term/vote` persistentes, snapshots y read leases.
 - **S14** Simulador de caos: particiones, delays, restarts y clock skew; invariantes de Raft chequeadas en runtime; miles de semillas reproducibles.
 - **S15** Joint consensus, membership, learners y witnesses.
