@@ -88,7 +88,7 @@ Actualmente existen 9 crates. Los crates aún no creados se agregan con `members
 ### Ciclo C · Transacciones y primera superficie visible
 
 - **S8** MVCC + TSO + snapshot isolation. *(cerrado)*
-- **S9** SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones.
+- **S9** SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones. *(cerrado)*
 - **S10** Historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI.
 - **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado.
 - *Cierre visible*: `michi shell` con consultas reales sobre el nodo durable.

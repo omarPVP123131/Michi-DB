@@ -1,11 +1,20 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S8** (inicio de **Ciclo C**)
-- Seed del último fallo: ninguno (87 tests verdes)
-- Siguiente slice: **S9** — SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones (crate `michi-txn`)
-- Entrada de S9: S8 verde y los comandos de abajo funcionando
+- Último slice cerrado: **S9**
+- Seed del último fallo: ninguno (92 tests verdes)
+- Siguiente slice: **S10** — historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI (crates `michi-verify` y `michi-txn`)
+- Entrada de S10: S9 verde y los comandos de abajo funcionando
 
 ## Comandos de demostración
+
+```
+cargo run --release -p michi-cli --bin michi -- txn --ssi --seed 42
+```
+
+```
+seed=42 isolation=SSI txns=300 committed=306 ssi_aborts=256 write_skew_blocked=true ro_anomaly_blocked=true deadlock_detected=true as_of_ok=true gc_removed=4 gc_tombstones=1
+status: OK
+```
 
 ```
 cargo run --release -p michi-cli --bin michi -- txn --seed 42 --txns 300
@@ -23,15 +32,6 @@ cargo run --release -p michi-cli --bin michi -- bench crash --seed 42
 ```
 seed=42 kills=10000 faults_injected=2965 confirmed_ops=22039 flushes=3680 compactions=1093 corruption_detected=200/200 losses=0 corrupt_reads=0
 verdict: 0 pérdidas, 0 lecturas corruptas
-status: OK
-```
-
-```
-cargo run --release -p michi-cli --bin michi -- lsm --seed 42 --ops 1200
-```
-
-```
-seed=42 ops=1200 flushes=49 compactions=23 levels=[1, 2, 2] bloom_skips=1264 tombstones_dropped=144 live_keys=139 corruption_caught=true verified=true
 status: OK
 ```
 
