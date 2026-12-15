@@ -33,7 +33,7 @@ michi-verify        → michi-core, michi-rng
 michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
-michi-txn           → michi-rng, michi-wal
+michi-txn           → michi-rng, michi-wal, michi-verify
 michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn   [único binario]
 ```
 
@@ -89,7 +89,7 @@ Actualmente existen 9 crates. Los crates aún no creados se agregan con `members
 
 - **S8** MVCC + TSO + snapshot isolation. *(cerrado)*
 - **S9** SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones. *(cerrado)*
-- **S10** Historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI.
+- **S10** Historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI. *(cerrado)*
 - **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado.
 - *Cierre visible*: `michi shell` con consultas reales sobre el nodo durable.
 
