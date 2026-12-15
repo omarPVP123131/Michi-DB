@@ -2,6 +2,7 @@
 name = "michi-txn"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "MVCC store, Timestamp Oracle, Snapshot Isolation and SSI transaction manager for michi-db"
 
 [dependencies]

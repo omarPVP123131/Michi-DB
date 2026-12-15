@@ -2,6 +2,7 @@
 name = "michi-storage"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Arena-backed SkipList, MemTable and durable WAL-backed KV engine for michi-db"
 
 [dependencies]

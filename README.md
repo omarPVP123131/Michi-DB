@@ -1,0 +1,138 @@
+# Michi DB
+
+Base de datos transaccional distribuida escrita completamente desde cero en **Rust**, con **cero dependencias externas** (`core`/`std` únicamente) y verificación determinista de correctitud antes de cada capa.
+
+> **Norte:** matar nodos al azar, partir la red, corromper discos y desincronizar relojes sin que ninguna transacción confirmada se pierda, se duplique ni se lea en un estado imposible (*linearizabilidad + serializabilidad + durabilidad*).
+
+---
+
+## ¿Qué es y para qué sirve?
+
+**Michi DB** es un motor de base de datos distribuida de un solo binario (`michi`) que implementa de punta a punta cada subsistema que normalmente se delega a librerías de terceros:
+
+- **Almacenamiento durable**: WAL con CRC32C en header + payload, *group commit* líder-seguidor, syscalls crudos x86-64 vía `asm!` (`openat`/`write`/`fsync`/`ftruncate`/`mmap`), bitpacking con SSE2, SkipList en arena, MemTable, SSTables por bloques con índice *sparse*, filtros Bloom (`xxhash64`) y *leveled compaction* con purga de tombstones.
+- **Transacciones ACID**: Timestamp Oracle lock-free, MVCC multiversión, **Snapshot Isolation (SI)** y **Serializable Snapshot Isolation (SSI)** con detección de estructuras peligrosas *rw-anticonflict* (bloqueando *write skew* y la anomalía *read-only* de Fekete), gestor de locks con *wait-for graph* para detección de deadlocks, consultas históricas `AS OF` y GC de versiones respetando watermarks activos.
+- **Consenso y clúster real**: motor **Raft** orientado a eventos con estado persistente en WAL (`WalRaftStore`), *snapshots*, barrera *no-op* (§8), `ReadIndex` + *read leases* anclados a ronda, **Joint Consensus** (`C_old → C_old,new → C_new`), *Learners* y *Witnesses*.
+- **Red y seguridad propia**: protocolo *wire* `MNET` v1 con doble CRC32C y *flow control* por créditos, cifrado autenticado **ChaCha20-Poly1305 (RFC 8439)** propio con rotación de claves (`KeyRing`), descubrimiento por **Gossip SWIM** sin DNS, detector de fallas **Phi-Accrual**, **Merkle anti-entropy**, *hinted handoff* y *read repair*.
+- **SQL y REPL**: lexer con *spans*, parser, planificador con pushdown (`IndexPointLookup`, `RangeScan`, `FullScan`), `EXPLAIN`, diagnósticos estilo `rustc` y shell interactivo `michi shell` con resaltado ANSI.
+- **Verificación formal y caos**: oráculo de linealizabilidad (*Wing & Gong* + minimización), oráculo exacto de serializabilidad, *mutation testing*, *golden files*, inyección de fallas en syscalls y simulador determinista de caos multi-semilla.
+
+---
+
+## Evidencia verificada (`v1.0.0`)
+
+| Prueba | Comando | Resultado verificado |
+|---|---|---|
+| Suite completa | `cargo test` | **125 tests verdes**, 0 warnings, 0 crates externos |
+| Crash & corrupción (10.000 kills) | `michi bench crash --seed 42` | **0 pérdidas, 0 lecturas corruptas**, 200/200 bit-flips detectados |
+| Contraste formal SI vs SSI | `michi txn --verify --seed 42 --cases 200` | SI: **50 violaciones** (ce=2) · SSI: **0 violaciones** |
+| Caos Raft (1.000 semillas) | `michi raft --chaos --seed 42 --seeds 1000` | **350.000 ticks**, 831k RPCs, **0 violaciones**, 1000/1000 linealizable |
+| Clúster TCP real cifrado | `michi chaos --nodes 3 --seed 42` | **0 violaciones**, linealizable, rotación de claves, kill + partición |
+| Criptografía RFC 8439 | `cargo test -p michi-net` | Vectores oficiales Poly1305 y AEAD *sunscreen* exactos |
+
+---
+
+## Inicio rápido
+
+Requiere únicamente un toolchain de Rust (`rustc` ≥ 1.63 / `cargo`, Linux x86-64 para syscalls crudos y SSE2; resto de plataformas usa *fallback*).
+
+```bash
+git clone git@github.com:omarPVP123131/Michi-DB.git
+cd Michi-DB
+
+# Ejecutar toda la suite de verificación (0 dependencias externas)
+cargo test
+
+# Compilar el único binario optimizado
+cargo build --release
+```
+
+### Comandos principales
+
+```bash
+# Shell SQL interactivo sobre un WAL durable (SSI + MVCC)
+./target/release/michi shell --db /tmp/michi.wal
+
+# Demo completa de SQL, EXPLAIN, AS OF y persistencia
+./target/release/michi shell --demo
+
+# Clúster real TCP cifrado (ChaCha20-Poly1305 + Gossip + Raft + WAL) bajo caos
+./target/release/michi chaos --nodes 3 --seed 42
+
+# 10.000 kills con inyección de fallas por syscall y 200 pruebas de corrupción
+./target/release/michi bench crash --seed 42
+
+# 200 semillas de simulador determinista de caos Raft (70.000 ticks)
+./target/release/michi raft --chaos --seed 42 --seeds 200
+
+# Joint Consensus (3→5→3 nodos, Learners, Witnesses y self-removal de líder)
+./target/release/michi raft --membership --seed 42
+
+# Verificación formal SI vs SSI en 200 historias concurrentes aleatorias
+./target/release/michi txn --verify --seed 42 --cases 200
+
+# Oráculo de linealizabilidad + property runner + 4 mutantes
+./target/release/michi verify --seed 42
+```
+
+---
+
+## Arquitectura del workspace
+
+Workspace de Cargo con **un único binario** (`michi-cli` → `michi`) y crates biblioteca con grafo estrictamente acíclico:
+
+```text
+michi-core          (sin dependencias)
+michi-rng           (sin dependencias)
+michi-wal           (sin dependencias)
+michi-traits        → michi-core
+michi-verify        → michi-core, michi-rng
+michi-sim           → michi-core, michi-rng, michi-traits
+michi-storage       → michi-rng, michi-wal
+michi-txn           → michi-rng, michi-wal, michi-verify
+michi-sql           → michi-txn
+michi-net           → michi-core, michi-rng, michi-traits, michi-wal
+michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
+michi-cli           → [único binario: michi]
+```
+
+| Crate | Responsabilidad |
+|---|---|
+| `michi-core` | Tipos base (`NodeId`, `Tick`, `Delivery`), acumulador `Digest` FNV-1a |
+| `michi-rng` | PRNG determinista `Pcg32` con `fork()` por subsistema |
+| `michi-traits` | Traits `Clock`, `Network`, `Storage`, `Consensus` + implementaciones simuladas y reales |
+| `michi-sim` | Event loop determinista ordenado por `(at, seq)` |
+| `michi-verify` | Oráculo de linealizabilidad, oráculo de serializabilidad, property runner, mutantes y golden files |
+| `michi-wal` | CRC32C, xxHash64, varint, frames versionados, bitpacking SSE2, syscalls crudos `asm!`, WAL + group commit |
+| `michi-storage` | SkipList en arena, MemTable, Bloom filters, SSTables por bloques, LSM multinivel y crash harness |
+| `michi-txn` | TSO lock-free, MVCC, SI, SSI, `LockManager` + *wait-for graph*, `AS OF`, GC y verificador concurrente |
+| `michi-sql` | Lexer con *spans*, parser, planificador (`IndexPointLookup`/`RangeScan`/`FullScan`), `EXPLAIN`, resaltado ANSI |
+| `michi-net` | Protocolo `MNET` v1, flow control, ChaCha20-Poly1305 + `KeyRing`, Gossip SWIM, Phi-Accrual, Merkle, `TcpNetwork` |
+| `michi-raft` | Consenso Raft, `WalRaftStore`, snapshots, `ReadIndex`/leases, Joint Consensus, Learners, Witnesses, chaos sim |
+| `michi-cli` | Binario único `michi` y orquestador de clúster real `michi chaos` |
+
+---
+
+## Documentación y gobierno técnico
+
+- **[Índice de documentación (`docs/`)](docs/README.md)**
+  - [Arquitectura y filosofía de diseño](docs/architecture.md)
+  - [Almacenamiento, WAL, SSTables y syscalls crudos](docs/storage-and-wal.md)
+  - [Transacciones: MVCC, SI, SSI, deadlocks, `AS OF` y GC](docs/transactions.md)
+  - [Consenso Raft, red `MNET`, ChaCha20-Poly1305 y anti-entropy](docs/consensus-and-network.md)
+  - [Verificación formal, oráculos y caos determinista](docs/verification-and-chaos.md)
+  - [Referencia completa de CLI y SQL](docs/cli-reference.md)
+- **[RFCs (`rfcs/`)](rfcs/0000-template.md)** — Todo subsistema desde S13 sigue un flujo **RFC-first** antes de implementarse.
+- **[Roadmap (`ROADMAP.md`)](ROADMAP.md)** y **[Estado actual (`STATUS.md`)](STATUS.md)**
+- **[Guía de contribución (`CONTRIBUTING.md`)](CONTRIBUTING.md)** · **[Cambios (`CHANGELOG.md`)](CHANGELOG.md)** · **[Seguridad (`SECURITY.md`)](SECURITY.md)**
+
+---
+
+## Licencia
+
+Licenciado de forma dual, a tu elección, bajo cualquiera de las siguientes:
+
+- **Apache License, Version 2.0** ([`LICENSE-APACHE`](LICENSE-APACHE))
+- **MIT License** ([`LICENSE-MIT`](LICENSE-MIT))
+
+Cualquier contribución enviada para incluirse en el proyecto se licenciará de la misma manera (dual `MIT OR Apache-2.0`), salvo indicación explícita en contrario.

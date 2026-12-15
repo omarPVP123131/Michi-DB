@@ -2,6 +2,7 @@
 name = "michi-sql"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Thin SQL lexer, parser, planner/EXPLAIN, ANSI highlighter and durable SSI executor for michi-db"
 
 [dependencies]

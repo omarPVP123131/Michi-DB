@@ -2,6 +2,7 @@
 name = "michi-net"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Wire framing, flow control, ChaCha20-Poly1305 AEAD, SWIM gossip, Phi-Accrual detector, Merkle anti-entropy and TCP transport for michi-db"
 
 [dependencies]

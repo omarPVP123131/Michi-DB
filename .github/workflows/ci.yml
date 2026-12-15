@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run full workspace test suite
+        run: cargo test --workspace
+
+      - name: Verify zero third-party dependencies
+        run: |
+          cargo tree --prefix none | awk '{print $1}' | sort -u | grep -v '^michi-' && exit 1 || true
+
+      - name: Build release binary
+        run: cargo build --release -p michi-cli --bin michi
+
+      - name: Run deterministic verification and chaos smoke checks
+        run: |
+          ./target/release/michi sim --seed 42 --steps 10000 --nodes 3
+          ./target/release/michi verify --seed 42
+          ./target/release/michi wal
+          ./target/release/michi storage --seed 42 --ops 500
+          ./target/release/michi lsm --seed 42 --ops 1200
+          ./target/release/michi bench crash --seed 42 --kills 1000
+          ./target/release/michi txn --verify --seed 42 --cases 100
+          ./target/release/michi shell --demo
+          ./target/release/michi net
+          ./target/release/michi raft --chaos --seed 42 --seeds 50
+          ./target/release/michi raft --membership --seed 42
+          ./target/release/michi chaos --nodes 3 --seed 42

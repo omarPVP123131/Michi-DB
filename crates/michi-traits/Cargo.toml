@@ -2,6 +2,7 @@
 name = "michi-traits"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Clock, Network and Storage abstractions with deterministic implementations"
 
 [dependencies]

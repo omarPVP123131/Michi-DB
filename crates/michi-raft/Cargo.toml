@@ -2,6 +2,7 @@
 name = "michi-raft"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Event-driven Raft consensus engine with WAL persistence, snapshots, ReadIndex/leases, invariants and chaos simulator for michi-db"
 
 [dependencies]
