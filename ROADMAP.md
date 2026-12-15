@@ -37,7 +37,8 @@ michi-txn           → michi-rng, michi-wal, michi-verify
 michi-sql           → michi-txn
 michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
-michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft   [único binario]
+michi-shard         → michi-core, michi-rng, michi-wal
+michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft, michi-shard   [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -59,7 +60,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 12 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 13 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -108,7 +109,7 @@ Actualmente existen 12 crates. Los crates aún no creados se agregan con `member
 
 ### Ciclo E · Escala y lenguaje completo
 
-- **S17** Sharding rango/hash + split/merge en caliente + rebalanceo online.
+- **S17** Sharding rango/hash + split/merge en caliente + rebalanceo online. *(cerrado — RFC-0005)*
 - **S18** 2PC + Percolator + HLC + global secondary indexes + quórums flexibles.
 - **S19** Geo-particionamiento, follower reads, multi-región y escrow/CRDTs.
 - **S20** SQL completo: binder, catálogo, tipos numéricos exactos, CTEs, window functions, UDFs, DDL y migraciones.

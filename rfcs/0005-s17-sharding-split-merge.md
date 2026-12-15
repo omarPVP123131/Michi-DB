@@ -1,6 +1,6 @@
 # RFC-0005: Sharding por Rango/Hash, Split/Merge en Caliente y Rebalanceo Online (`michi-shard`) — S17
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S17 (Inicio de **Ciclo E · Escala y lenguaje completo**)
 - **Crate(s)**: `michi-shard` (nuevo), `michi-cli`
 - **Autor**: Omar Palomares

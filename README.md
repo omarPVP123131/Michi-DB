@@ -93,6 +93,7 @@ michi-txn           → michi-rng, michi-wal, michi-verify
 michi-sql           → michi-txn
 michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
+michi-shard         → michi-core, michi-rng, michi-wal
 michi-cli           → [único binario: michi]
 ```
 
@@ -109,6 +110,7 @@ michi-cli           → [único binario: michi]
 | `michi-sql` | Lexer con *spans*, parser, planificador (`IndexPointLookup`/`RangeScan`/`FullScan`), `EXPLAIN`, resaltado ANSI |
 | `michi-net` | Protocolo `MNET` v1, flow control, ChaCha20-Poly1305 + `KeyRing`, Gossip SWIM, Phi-Accrual, Merkle, `TcpNetwork` |
 | `michi-raft` | Consenso Raft, `WalRaftStore`, snapshots, `ReadIndex`/leases, Joint Consensus, Learners, Witnesses, chaos sim |
+| `michi-shard` | Sharding por rango/hash, split/merge en caliente de tablets, épocas y rebalanceo online |
 | `michi-cli` | Binario único `michi` y orquestador de clúster real `michi chaos` |
 
 ---
