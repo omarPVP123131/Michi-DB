@@ -1,0 +1,8 @@
+[package]
+name = "michi-sql"
+version = "0.1.0"
+edition = "2021"
+description = "Thin SQL lexer, parser, planner/EXPLAIN, ANSI highlighter and durable SSI executor for michi-db"
+
+[dependencies]
+michi-txn = { path = "../michi-txn" }

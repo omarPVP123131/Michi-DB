@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 michi-sim = { path = "../michi-sim" }
+michi-sql = { path = "../michi-sql" }
 michi-storage = { path = "../michi-storage" }
 michi-txn = { path = "../michi-txn" }
 michi-verify = { path = "../michi-verify" }

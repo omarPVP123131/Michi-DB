@@ -7,6 +7,7 @@ name = "michi-cli"
 version = "0.1.0"
 dependencies = [
  "michi-sim",
+ "michi-sql",
  "michi-storage",
  "michi-txn",
  "michi-verify",
@@ -28,6 +29,13 @@ dependencies = [
  "michi-core",
  "michi-rng",
  "michi-traits",
+]
+
+[[package]]
+name = "michi-sql"
+version = "0.1.0"
+dependencies = [
+ "michi-txn",
 ]
 
 [[package]]

@@ -1,4 +1,7 @@
+use std::io::{self, BufRead, Write};
+
 use michi_sim::Sim;
+use michi_sql::{highlight_ansi, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
@@ -32,9 +35,10 @@ fn main() {
         "lsm" => run_lsm(&args),
         "bench" => run_bench(&args),
         "txn" => run_txn(&args),
+        "shell" => run_shell(&args),
         _ => {
             eprintln!(
-                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo] | michi wal [--render] | michi storage [--seed <u64>] [--ops <u64>] | michi lsm [--seed <u64>] [--ops <u64>] | michi bench crash [--seed <u64>] [--kills <u64>] | michi txn [--seed <u64>] [--txns <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo]"
             );
             std::process::exit(2);
         }
@@ -248,6 +252,108 @@ fn run_txn(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn run_shell(args: &[String]) {
+    if args.iter().any(|a| a == "--demo") {
+        let mut path = std::env::temp_dir();
+        path.push(format!("michi-sql-demo-{}.wal", std::process::id()));
+        let bytes = path.to_string_lossy().into_owned();
+        match selftest_sql(bytes.as_bytes()) {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("shell demo failed: {:?}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    let db_path = flag_str(args, "--db");
+    let mut session = match db_path {
+        Some(path) => match Session::open(path.as_bytes()) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("failed to open {}: {:?}", path, err);
+                std::process::exit(1);
+            }
+        },
+        None => Session::in_memory(),
+    };
+
+    if let Some(script) = flag_str(args, "--eval") {
+        match session.execute(&script) {
+            Ok(outputs) => {
+                for out in outputs {
+                    println!("{}", out.render());
+                }
+            }
+            Err(err) => {
+                eprintln!("{}", err.render(&script));
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    println!("Michi DB shell (SSI + WAL). Type .help or .exit");
+    for line_res in stdin.lock().lines() {
+        let prompt = if session.in_txn() {
+            "\x1b[1;33mmichi(txn)>\x1b[0m "
+        } else {
+            "\x1b[1;36mmichi>\x1b[0m "
+        };
+        let _ = write!(stdout, "{}", prompt);
+        let _ = stdout.flush();
+        let line = match line_res {
+            Ok(l) => l,
+            Err(_) => break,
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed == ".exit" || trimmed == ".quit" {
+            break;
+        }
+        if trimmed == ".help" {
+            println!("PUT 'k' 'v' | GET 'k' [AS OF ts] | DELETE 'k' | SELECT * FROM kv [AS OF ts] [WHERE ...] [ORDER BY key DESC] [LIMIT n] | EXPLAIN <stmt> | BEGIN | COMMIT | ROLLBACK | GC | STATS");
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix(".highlight ") {
+            println!("{}", highlight_ansi(rest));
+            continue;
+        }
+        match session.execute(trimmed) {
+            Ok(outputs) => {
+                for out in outputs {
+                    println!("{}", out.render());
+                }
+            }
+            Err(err) => {
+                eprintln!("{}", err.render(trimmed));
+            }
+        }
+    }
+}
+
+fn flag_str(args: &[String], name: &str) -> Option<String> {
+    let mut i = 0;
+    while i + 1 < args.len() {
+        if args[i] == name {
+            return Some(args[i + 1].clone());
+        }
+        i += 1;
+    }
+    None
 }
 
 fn flag(args: &[String], name: &str, default: u64) -> u64 {
