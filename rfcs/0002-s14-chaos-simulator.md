@@ -1,6 +1,6 @@
 # RFC-0002: Simulador determinista de caos Raft (`michi-raft` + `michi-sim`) — S14
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S14 (Ciclo D → `v1.0`)
 - **Crate(s)**: `michi-raft`, `michi-cli` (reusando `michi-rng`, `michi-traits`, `michi-verify`)
 - **Autor**: Omar Palomares
