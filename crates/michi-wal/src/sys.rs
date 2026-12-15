@@ -19,6 +19,7 @@ mod raw {
     const SYS_MMAP: u64 = 9;
     const SYS_MUNMAP: u64 = 11;
     const SYS_FSYNC: u64 = 74;
+    const SYS_FTRUNCATE: u64 = 77;
     const SYS_OPENAT: u64 = 257;
 
     const AT_FDCWD: u64 = (-100i64) as u64;
@@ -124,6 +125,25 @@ mod raw {
             })
         }
 
+        pub fn open_or_create(path: &[u8]) -> SysResult<RawFile> {
+            let cpath = c_string(path)?;
+            let flags = O_RDWR | O_CREAT | O_CLOEXEC;
+            let result = unsafe {
+                call6(
+                    SYS_OPENAT,
+                    AT_FDCWD,
+                    cpath.as_ptr() as u64,
+                    flags,
+                    0o600,
+                    0,
+                    0,
+                )
+            };
+            Ok(RawFile {
+                fd: check(result)? as i32,
+            })
+        }
+
         pub fn write_all(&self, mut data: &[u8]) -> SysResult<usize> {
             let total = data.len();
             while !data.is_empty() {
@@ -171,6 +191,20 @@ mod raw {
             let end = check(unsafe { call3(SYS_LSEEK, self.fd as u64, 0, SEEK_END) })?;
             check(unsafe { call3(SYS_LSEEK, self.fd as u64, 0, SEEK_SET) })?;
             Ok(end)
+        }
+
+        pub fn seek_end(&self) -> SysResult<u64> {
+            check(unsafe { call3(SYS_LSEEK, self.fd as u64, 0, SEEK_END) })
+        }
+
+        pub fn seek_to(&self, offset: u64) -> SysResult<u64> {
+            check(unsafe { call3(SYS_LSEEK, self.fd as u64, offset, SEEK_SET) })
+        }
+
+        pub fn truncate(&self, length: u64) -> SysResult<()> {
+            check(unsafe { call3(SYS_FTRUNCATE, self.fd as u64, length, 0) })?;
+            self.seek_to(length)?;
+            Ok(())
         }
 
         pub fn fsync(&self) -> SysResult<()> {
@@ -266,6 +300,10 @@ mod stub {
             Err(SysError(38))
         }
 
+        pub fn open_or_create(_path: &[u8]) -> SysResult<RawFile> {
+            Err(SysError(38))
+        }
+
         pub fn write_all(&self, _data: &[u8]) -> SysResult<usize> {
             Err(SysError(38))
         }
@@ -275,6 +313,18 @@ mod stub {
         }
 
         pub fn len(&self) -> SysResult<u64> {
+            Err(SysError(38))
+        }
+
+        pub fn seek_end(&self) -> SysResult<u64> {
+            Err(SysError(38))
+        }
+
+        pub fn seek_to(&self, _offset: u64) -> SysResult<u64> {
+            Err(SysError(38))
+        }
+
+        pub fn truncate(&self, _length: u64) -> SysResult<()> {
             Err(SysError(38))
         }
 

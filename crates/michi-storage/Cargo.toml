@@ -1,0 +1,9 @@
+[package]
+name = "michi-storage"
+version = "0.1.0"
+edition = "2021"
+description = "Arena-backed SkipList, MemTable and durable WAL-backed KV engine for michi-db"
+
+[dependencies]
+michi-rng = { path = "../michi-rng" }
+michi-wal = { path = "../michi-wal" }

@@ -3,6 +3,7 @@ pub mod checksum;
 pub mod format;
 pub mod sys;
 pub mod varint;
+pub mod wal;
 
 pub use bitpack::{pack, unpack, simd_available};
 pub use checksum::{crc32c, crc32c_bitwise, xxhash64};
@@ -12,6 +13,10 @@ pub use format::{
 };
 pub use sys::{raw_syscalls_supported, RawFile, SysError};
 pub use varint::{decode_u64, encode_u64};
+pub use wal::{
+    decode_record, encode_record, CommitReceipt, GroupCommitWal, ReplayMode, ReplayReport, Wal,
+    WalError, WalOp, WalRecord, WalStats, WriteBatch,
+};
 
 pub fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
