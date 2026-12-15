@@ -33,7 +33,8 @@ michi-verify        → michi-core, michi-rng
 michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
-michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage   [único binario]
+michi-txn           → michi-rng, michi-wal
+michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn   [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -55,7 +56,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 8 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 9 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -86,7 +87,7 @@ Actualmente existen 8 crates. Los crates aún no creados se agregan con `members
 
 ### Ciclo C · Transacciones y primera superficie visible
 
-- **S8** MVCC + TSO + snapshot isolation.
+- **S8** MVCC + TSO + snapshot isolation. *(cerrado)*
 - **S9** SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones.
 - **S10** Historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI.
 - **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado.
