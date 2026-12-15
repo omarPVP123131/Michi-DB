@@ -1,5 +1,6 @@
 use std::io::{self, BufRead, Write};
 
+use michi_net::selftest_net;
 use michi_sim::Sim;
 use michi_sql::{highlight_ansi, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
@@ -36,9 +37,10 @@ fn main() {
         "bench" => run_bench(&args),
         "txn" => run_txn(&args),
         "shell" => run_shell(&args),
+        "net" => run_net(),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net"
             );
             std::process::exit(2);
         }
@@ -341,6 +343,22 @@ fn run_shell(args: &[String]) {
             Err(err) => {
                 eprintln!("{}", err.render(trimmed));
             }
+        }
+    }
+}
+
+fn run_net() {
+    match selftest_net() {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("net selftest failed: {}", error);
+            std::process::exit(1);
         }
     }
 }

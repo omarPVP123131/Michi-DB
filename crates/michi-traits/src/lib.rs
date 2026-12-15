@@ -1,4 +1,26 @@
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
 pub use michi_core::{Delivery, NodeId, Tick};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsensusRole {
+    Follower,
+    Candidate,
+    Leader,
+}
+
+pub trait Consensus {
+    fn node_id(&self) -> NodeId;
+    fn role(&self) -> ConsensusRole;
+    fn term(&self) -> u64;
+    fn commit_index(&self) -> u64;
+    fn tick(&mut self, now: Tick) -> Vec<Delivery>;
+    fn receive(&mut self, msg: Delivery, now: Tick) -> Vec<Delivery>;
+    fn propose(&mut self, payload: Vec<u8>) -> Option<u64>;
+}
 
 pub trait Clock {
     fn now(&self) -> Tick;
@@ -168,6 +190,116 @@ impl Storage for SimStorage {
     }
 }
 
+pub struct RealClock {
+    origin: Instant,
+    offset: Tick,
+}
+
+impl RealClock {
+    pub fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            offset: 0,
+        }
+    }
+}
+
+impl Default for RealClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for RealClock {
+    fn now(&self) -> Tick {
+        self.offset
+            .wrapping_add(self.origin.elapsed().as_millis() as u64)
+    }
+
+    fn advance(&mut self, ticks: Tick) {
+        self.offset = self.offset.wrapping_add(ticks);
+    }
+}
+
+fn hex_key(key: &[u8]) -> String {
+    let mut out = String::with_capacity(key.len() * 2 + 4);
+    out.push_str("key_");
+    for &b in key {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+pub struct RealStorage {
+    dir: PathBuf,
+    dirty: Vec<PathBuf>,
+}
+
+impl RealStorage {
+    pub fn open(dir: &Path) -> Result<Self, std::io::Error> {
+        fs::create_dir_all(dir)?;
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            dirty: Vec::new(),
+        })
+    }
+
+    fn key_path(&self, key: &[u8]) -> PathBuf {
+        self.dir.join(hex_key(key))
+    }
+}
+
+impl Storage for RealStorage {
+    fn write(&mut self, key: &[u8], value: &[u8]) -> bool {
+        let path = self.key_path(key);
+        match OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                if file.write_all(value).is_ok() {
+                    self.dirty.push(path);
+                    true
+                } else {
+                    false
+                }
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn read(&self, key: &[u8]) -> Option<Vec<u8>> {
+        fs::read(self.key_path(key)).ok()
+    }
+
+    fn corrupt(&mut self, key: &[u8], bit: usize) -> bool {
+        let path = self.key_path(key);
+        let mut data = match fs::read(&path) {
+            Ok(d) if !d.is_empty() => d,
+            _ => return false,
+        };
+        let byte = (bit / 8) % data.len();
+        data[byte] ^= 1u8 << (bit % 8);
+        fs::write(&path, &data).is_ok()
+    }
+
+    fn fsync(&mut self) -> bool {
+        let mut ok = true;
+        for path in self.dirty.drain(..) {
+            if let Ok(file) = OpenOptions::new().read(true).open(&path) {
+                if file.sync_all().is_err() {
+                    ok = false;
+                }
+            } else {
+                ok = false;
+            }
+        }
+        ok
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Clock, Delivery, Network, SimClock, SimNetwork, SimStorage, Storage};
@@ -222,5 +354,26 @@ mod tests {
         assert!(!s.is_synced());
         assert_eq!(s.read(b"missing"), None);
         assert!(!s.corrupt(b"missing", 0));
+    }
+
+    #[test]
+    fn real_clock_and_real_storage_implement_traits() {
+        let mut clock = super::RealClock::new();
+        let t0 = clock.now();
+        clock.advance(5);
+        assert!(clock.now() >= t0 + 5);
+
+        let dir = std::path::PathBuf::from(format!(
+            "/tmp/michi-traits-real-storage-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut st = super::RealStorage::open(&dir).unwrap();
+        assert!(st.write(b"alpha", &[0x00, 0x0f]));
+        assert!(st.fsync());
+        assert_eq!(st.read(b"alpha"), Some(vec![0x00, 0x0f]));
+        assert!(st.corrupt(b"alpha", 0));
+        assert_eq!(st.read(b"alpha"), Some(vec![0x01, 0x0f]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

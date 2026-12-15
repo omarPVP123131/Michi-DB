@@ -1,0 +1,10 @@
+[package]
+name = "michi-net"
+version = "0.1.0"
+edition = "2021"
+description = "Wire framing, credit-based flow control and real TCP Network trait implementation for michi-db"
+
+[dependencies]
+michi-core = { path = "../michi-core" }
+michi-traits = { path = "../michi-traits" }
+michi-wal = { path = "../michi-wal" }

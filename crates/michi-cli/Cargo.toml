@@ -9,6 +9,7 @@ name = "michi"
 path = "src/main.rs"
 
 [dependencies]
+michi-net = { path = "../michi-net" }
 michi-sim = { path = "../michi-sim" }
 michi-sql = { path = "../michi-sql" }
 michi-storage = { path = "../michi-storage" }
