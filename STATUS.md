@@ -2,8 +2,14 @@
 
 - Último slice cerrado: **S12** (inicio de **Ciclo D → `v1.0`**)
 - Seed del último fallo: ninguno (108 tests verdes)
-- Siguiente slice: **S13** — Raft: elección, log, `term/vote` persistentes, snapshots y read leases (crate nuevo `michi-raft`)
-- Entrada de S13: S12 verde y los comandos de abajo funcionando
+- Siguiente slice: **S13** — Raft (`michi-raft`): **RFC-0001 propuesto** en `rfcs/0001-s13-raft-consensus.md` (esperando aprobación para implementar)
+- Entrada de S13: S12 verde + aprobación de `rfcs/0001-s13-raft-consensus.md`
+
+## Remotos y respaldos
+
+- **GitHub**: `git@github.com:omarPVP123131/Michi-DB.git` (`main` + tag `v0.1.0` sincronizados por SSH).
+- **Drive**: `/michi-db/michi-db-git.tar.gz` + snapshots `s1`–`s11`.
+- **Autoría de commits**: `Omar Palomares <119919033+omarPVP123131@users.noreply.github.com>` (sin nombres genéricos).
 
 ## Comandos de demostración
 
@@ -18,35 +24,9 @@ status: OK
 
 ```
 cargo run --release -p michi-cli --bin michi -- shell --demo
-```
-
-Debe mostrar SQL resaltado con ANSI, `EXPLAIN` con `RangeScan`, tabla ASCII tras reapertura del WAL y `status: OK`.
-
-```
 cargo run --release -p michi-cli --bin michi -- txn --verify --seed 42 --cases 200
-```
-
-```
-seed=42 cases=200 si_violations=50 si_min_ce=2 ssi_violations=0 ssi_aborts=90 write_skew(SI=FAIL,SSI=PASS) fekete_ro(SI=FAIL,SSI=PASS)
-status: OK
-```
-
-```
 cargo run --release -p michi-cli --bin michi -- bench crash --seed 42
-```
-
-```
-seed=42 kills=10000 faults_injected=2965 confirmed_ops=22039 flushes=3680 compactions=1093 corruption_detected=200/200 losses=0 corrupt_reads=0
-verdict: 0 pérdidas, 0 lecturas corruptas
-status: OK
-```
-
-```
 cargo run --release -p michi-cli --bin michi -- sim --seed 42 --steps 10000 --nodes 3
-```
-
-```
-seed=42 steps=10000 nodes=3 digest=847f8211f0ad9cd7 dropped=552
 ```
 
 ## Arquitectura actual
@@ -55,8 +35,7 @@ Workspace con 11 crates: `michi-core`, `michi-rng`, `michi-wal` (sin dependencia
 
 ## Notas
 
-- **Ciclos A, B (`v0.1.0`) y C cerrados.** En curso: **Ciclo D → `v1.0`**.
-- Llave SSH Ed25519 generada fuera del repo (`/home/user/workspace/.ssh/michi_ed25519`, nunca versionada) lista para push a GitHub en cuanto se cree el repo.
+- **Regla 8 (RFC-first)**: desde S13 cada slice se diseña en `rfcs/` antes de implementarse.
 - El binario todavía enlaza `libc` de forma dinámica. El estático sin libc es **S26**.
 - CI externo permitido solo como oráculo, nunca enlazado.
-- **Drive siempre**: al cerrar cada slice se sube `.git` a `/michi-db/michi-db-git.tar.gz` y la copia anterior se archiva como `michi-db-git-s<N>.tar.gz`.
+- **Drive siempre**: al cerrar cada hito se sube `.git` a `/michi-db/michi-db-git.tar.gz`.

@@ -69,6 +69,7 @@ Actualmente existen 11 crates. Los crates aún no creados se agregan con `member
 5. Nunca se cierra una racha a mitad de slice. Si la racha se acaba, se corta en el último hito verde.
 6. **Protocolo de pausa**: al cerrar una racha se actualiza `STATUS` con el último slice, el seed del último fallo, el siguiente slice y su entrada. Al volver, se ejecuta el comando de demostración antes de leer una sola línea de código. Si no funciona, se arregla antes de avanzar.
 7. **Drive siempre**: al cerrar cada slice se reempaqueta `.git` y se sube a Drive en `/michi-db/michi-db-git.tar.gz`, archivando la copia anterior como `michi-db-git-s<N>.tar.gz`.
+8. **RFC-first**: a partir de S13, cada slice/subsistema arranca con un RFC (`rfcs/NNNN-*.md`, estado `Proposed`) que fija diseño, formato, invariantes y criterios de aceptación antes de escribir código; al cerrar el slice pasa a `Implemented`.
 
 ## Roadmap por ciclos
 
