@@ -36,6 +36,7 @@ dependencies = [
  "michi-core",
  "michi-rng",
  "michi-traits",
+ "michi-verify",
  "michi-wal",
 ]
 

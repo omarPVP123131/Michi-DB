@@ -304,10 +304,10 @@ mod tests {
             .unwrap()
             .propose(b"set a=1".to_vec())
             .unwrap();
-        assert_eq!(idx, 1);
+        assert!(idx >= 2);
         cluster.run_ticks(15, 1).unwrap();
         for node in &cluster.nodes {
-            assert_eq!(node.commit_index(), 1);
+            assert_eq!(node.commit_index(), idx);
             assert_eq!(node.applied_entries().len(), 1);
             assert_eq!(node.applied_entries()[0].command, b"set a=1");
         }

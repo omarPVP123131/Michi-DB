@@ -33,6 +33,7 @@ pub enum RaftRpc {
         prev_log_index: u64,
         prev_log_term: u64,
         leader_commit: u64,
+        round: u64,
         entries: Vec<LogEntry>,
     },
     AppendEntriesResp {
@@ -40,6 +41,7 @@ pub enum RaftRpc {
         success: bool,
         match_index: u64,
         conflict_index: u64,
+        round: u64,
     },
     InstallSnapshot {
         term: u64,
@@ -122,6 +124,7 @@ impl RaftRpc {
                 prev_log_index,
                 prev_log_term,
                 leader_commit,
+                round,
                 entries,
             } => {
                 out.push(TAG_APPEND_ENTRIES);
@@ -130,6 +133,7 @@ impl RaftRpc {
                 out.extend_from_slice(&encode_u64(*prev_log_index));
                 out.extend_from_slice(&encode_u64(*prev_log_term));
                 out.extend_from_slice(&encode_u64(*leader_commit));
+                out.extend_from_slice(&encode_u64(*round));
                 out.extend_from_slice(&encode_u64(entries.len() as u64));
                 for e in entries {
                     out.extend_from_slice(&encode_u64(e.index));
@@ -142,12 +146,14 @@ impl RaftRpc {
                 success,
                 match_index,
                 conflict_index,
+                round,
             } => {
                 out.push(TAG_APPEND_ENTRIES_RESP);
                 out.extend_from_slice(&encode_u64(*term));
                 out.push(if *success { 1 } else { 0 });
                 out.extend_from_slice(&encode_u64(*match_index));
                 out.extend_from_slice(&encode_u64(*conflict_index));
+                out.extend_from_slice(&encode_u64(*round));
             }
             RaftRpc::InstallSnapshot {
                 term,
@@ -195,6 +201,7 @@ impl RaftRpc {
                 let prev_log_index = take_u64(data, &mut pos)?;
                 let prev_log_term = take_u64(data, &mut pos)?;
                 let leader_commit = take_u64(data, &mut pos)?;
+                let round = take_u64(data, &mut pos)?;
                 let count = take_u64(data, &mut pos)? as usize;
                 let mut entries = Vec::with_capacity(count);
                 for _ in 0..count {
@@ -210,6 +217,7 @@ impl RaftRpc {
                     prev_log_index,
                     prev_log_term,
                     leader_commit,
+                    round,
                     entries,
                 }
             }
@@ -218,6 +226,7 @@ impl RaftRpc {
                 success: take_u8(data, &mut pos)? != 0,
                 match_index: take_u64(data, &mut pos)?,
                 conflict_index: take_u64(data, &mut pos)?,
+                round: take_u64(data, &mut pos)?,
             },
             TAG_INSTALL_SNAPSHOT => RaftRpc::InstallSnapshot {
                 term: take_u64(data, &mut pos)?,
@@ -262,6 +271,7 @@ mod tests {
                 prev_log_index: 10,
                 prev_log_term: 3,
                 leader_commit: 9,
+                round: 12,
                 entries: vec![
                     LogEntry {
                         index: 11,
@@ -280,6 +290,7 @@ mod tests {
                 success: false,
                 match_index: 8,
                 conflict_index: 9,
+                round: 12,
             },
             RaftRpc::InstallSnapshot {
                 term: 5,

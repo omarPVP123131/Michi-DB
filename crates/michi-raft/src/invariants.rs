@@ -55,10 +55,22 @@ impl RaftInvariantTracker {
         self.committed.len()
     }
 
+    pub fn committed_term(&self, index: u64) -> Option<u64> {
+        self.committed.get(&index).map(|(t, _)| *t)
+    }
+
     pub fn verify<S: RaftStore>(&mut self, nodes: &[RaftNode<S>]) -> Result<(), InvariantViolation> {
+        let refs: Vec<&RaftNode<S>> = nodes.iter().collect();
+        self.verify_slice(&refs)
+    }
+
+    pub fn verify_slice<S: RaftStore>(
+        &mut self,
+        nodes: &[&RaftNode<S>],
+    ) -> Result<(), InvariantViolation> {
         self.checks += 1;
 
-        for node in nodes {
+        for &node in nodes {
             if node.role() == ConsensusRole::Leader {
                 let term = node.term();
                 let id = node.node_id();
@@ -126,8 +138,8 @@ impl RaftInvariantTracker {
 
         for i in 0..nodes.len() {
             for j in (i + 1)..nodes.len() {
-                let a = &nodes[i];
-                let b = &nodes[j];
+                let a = nodes[i];
+                let b = nodes[j];
                 let max_idx = a.last_log_index().min(b.last_log_index());
                 let min_idx = a
                     .snapshot()

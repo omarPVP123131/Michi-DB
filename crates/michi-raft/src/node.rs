@@ -32,6 +32,7 @@ impl Default for RaftConfig {
 struct ReadIndexReq {
     id: u64,
     read_index: u64,
+    min_round: u64,
     acks: BTreeSet<NodeId>,
 }
 
@@ -44,6 +45,7 @@ pub struct RaftNode<S: RaftStore> {
     state: PersistentState,
     role: ConsensusRole,
     leader_id: Option<NodeId>,
+    leader_start_index: u64,
     commit_index: u64,
     last_applied: u64,
     applied: Vec<LogEntry>,
@@ -52,6 +54,8 @@ pub struct RaftNode<S: RaftStore> {
     votes_received: BTreeSet<NodeId>,
     next_index: BTreeMap<NodeId, u64>,
     match_index: BTreeMap<NodeId, u64>,
+    heartbeat_round: u64,
+    round_sent_at: BTreeMap<u64, Tick>,
     lease_acks: BTreeMap<NodeId, Tick>,
     lease_until: Tick,
     pending_reads: Vec<ReadIndexReq>,
@@ -60,10 +64,20 @@ pub struct RaftNode<S: RaftStore> {
 
 impl<S: RaftStore> RaftNode<S> {
     pub fn new(id: NodeId, peers: Vec<NodeId>, cfg: RaftConfig, store: S) -> Self {
+        Self::new_at(id, peers, cfg, store, 0)
+    }
+
+    pub fn new_at(
+        id: NodeId,
+        peers: Vec<NodeId>,
+        cfg: RaftConfig,
+        store: S,
+        now: Tick,
+    ) -> Self {
         let state = store.load();
         let mut rng = Pcg32::new(cfg.seed ^ id.wrapping_mul(0x9e37_79b9_7f4a_7c15), id + 1);
         let span = cfg.election_max.saturating_sub(cfg.election_min).max(1);
-        let election_deadline = cfg.election_min + rng.below(span);
+        let election_deadline = now + cfg.election_min + rng.below(span);
         let snap_idx = state.snapshot.last_included_index;
 
         Self {
@@ -75,14 +89,17 @@ impl<S: RaftStore> RaftNode<S> {
             state,
             role: ConsensusRole::Follower,
             leader_id: None,
+            leader_start_index: 0,
             commit_index: snap_idx,
             last_applied: snap_idx,
             applied: Vec::new(),
             election_deadline,
-            heartbeat_deadline: 0,
+            heartbeat_deadline: now,
             votes_received: BTreeSet::new(),
             next_index: BTreeMap::new(),
             match_index: BTreeMap::new(),
+            heartbeat_round: 0,
+            round_sent_at: BTreeMap::new(),
             lease_acks: BTreeMap::new(),
             lease_until: 0,
             pending_reads: Vec::new(),
@@ -166,8 +183,15 @@ impl<S: RaftStore> RaftNode<S> {
         &self.store
     }
 
+    pub fn into_store(self) -> S {
+        self.store
+    }
+
     pub fn read_lease_valid(&self, now: Tick) -> Option<u64> {
-        if self.role == ConsensusRole::Leader && now < self.lease_until {
+        if self.role == ConsensusRole::Leader
+            && self.commit_index >= self.leader_start_index
+            && now < self.lease_until
+        {
             Some(self.commit_index)
         } else {
             None
@@ -175,7 +199,7 @@ impl<S: RaftStore> RaftNode<S> {
     }
 
     pub fn request_read_index(&mut self, req_id: u64, now: Tick) -> Option<Vec<Delivery>> {
-        if self.role != ConsensusRole::Leader {
+        if self.role != ConsensusRole::Leader || self.commit_index < self.leader_start_index {
             return None;
         }
         let read_index = self.commit_index;
@@ -183,11 +207,13 @@ impl<S: RaftStore> RaftNode<S> {
             self.confirmed_reads.push((req_id, read_index));
             return Some(Vec::new());
         }
+        let min_round = self.heartbeat_round + 1;
         let mut acks = BTreeSet::new();
         acks.insert(self.id);
         self.pending_reads.push(ReadIndexReq {
             id: req_id,
             read_index,
+            min_round,
             acks,
         });
         Some(self.broadcast_replication(now))
@@ -244,8 +270,10 @@ impl<S: RaftStore> RaftNode<S> {
         self.state.voted_for = None;
         self.role = ConsensusRole::Follower;
         self.leader_id = None;
+        self.leader_start_index = 0;
         self.votes_received.clear();
         self.pending_reads.clear();
+        self.round_sent_at.clear();
         self.lease_acks.clear();
         self.lease_until = 0;
         self.reset_election_deadline(now);
@@ -284,16 +312,30 @@ impl<S: RaftStore> RaftNode<S> {
         self.next_index.clear();
         self.match_index.clear();
         self.lease_acks.clear();
+        self.round_sent_at.clear();
         self.pending_reads.clear();
-        let next = self.last_log_index() + 1;
+
+        let noop_index = self.last_log_index() + 1;
+        let term = self.state.current_term;
+        self.state.log.push(LogEntry {
+            index: noop_index,
+            term,
+            command: Vec::new(),
+        });
+        self.leader_start_index = noop_index;
+        self.persist();
+
+        let next = noop_index;
         for &peer in &self.peers {
             self.next_index.insert(peer, next);
             self.match_index.insert(peer, 0);
         }
-        self.match_index.insert(self.id, self.last_log_index());
+        self.match_index.insert(self.id, noop_index);
         self.lease_acks.insert(self.id, now);
         self.lease_until = 0;
         if self.quorum() == 1 {
+            self.commit_index = noop_index;
+            self.apply_committed();
             let dur = self.cfg.election_min.saturating_sub(self.cfg.lease_margin);
             self.lease_until = now + dur;
         }
@@ -303,6 +345,14 @@ impl<S: RaftStore> RaftNode<S> {
 
     fn broadcast_replication(&mut self, now: Tick) -> Vec<Delivery> {
         self.heartbeat_deadline = now + self.cfg.heartbeat_interval;
+        self.heartbeat_round += 1;
+        let round = self.heartbeat_round;
+        self.round_sent_at.insert(round, now);
+        if self.round_sent_at.len() > 64 {
+            if let Some(&oldest) = self.round_sent_at.keys().next() {
+                self.round_sent_at.remove(&oldest);
+            }
+        }
         self.lease_acks.insert(self.id, now);
         let mut out = Vec::with_capacity(self.peers.len());
         let snap_idx = self.state.snapshot.last_included_index;
@@ -333,6 +383,7 @@ impl<S: RaftStore> RaftNode<S> {
                     prev_log_index: prev_index,
                     prev_log_term: prev_term,
                     leader_commit: self.commit_index,
+                    round,
                     entries,
                 };
                 out.push(self.send_rpc(peer, rpc, now));
@@ -349,7 +400,9 @@ impl<S: RaftStore> RaftNode<S> {
         while self.last_applied < self.commit_index {
             let next_idx = self.last_applied + 1;
             if let Some(entry) = self.entry_at(next_idx).cloned() {
-                self.applied.push(entry);
+                if !entry.command.is_empty() {
+                    self.applied.push(entry);
+                }
             }
             self.last_applied = next_idx;
         }
@@ -375,9 +428,16 @@ impl<S: RaftStore> RaftNode<S> {
         }
     }
 
-    fn refresh_lease_and_reads(&mut self, from: NodeId, now: Tick) {
-        self.lease_acks.insert(self.id, now);
-        self.lease_acks.insert(from, now);
+    fn refresh_lease_and_reads(&mut self, from: NodeId, round: u64, now: Tick) {
+        let sent_tick = match self.round_sent_at.get(&round).copied() {
+            Some(t) => t,
+            None => return,
+        };
+        let prev_self = *self.lease_acks.get(&self.id).unwrap_or(&0);
+        self.lease_acks.insert(self.id, prev_self.max(now));
+        let prev_peer = *self.lease_acks.get(&from).unwrap_or(&0);
+        self.lease_acks.insert(from, prev_peer.max(sent_tick));
+
         let quorum = self.quorum();
         let mut ticks: Vec<Tick> = self.lease_acks.values().copied().collect();
         ticks.sort_unstable_by(|a, b| b.cmp(a));
@@ -392,7 +452,9 @@ impl<S: RaftStore> RaftNode<S> {
 
         let mut remaining = Vec::new();
         for mut req in self.pending_reads.drain(..) {
-            req.acks.insert(from);
+            if round >= req.min_round {
+                req.acks.insert(from);
+            }
             if req.acks.len() >= quorum && self.last_applied >= req.read_index {
                 self.confirmed_reads.push((req.id, req.read_index));
             } else {
@@ -449,6 +511,7 @@ impl<S: RaftStore> RaftNode<S> {
         prev_log_index: u64,
         prev_log_term: u64,
         leader_commit: u64,
+        round: u64,
         entries: Vec<LogEntry>,
         now: Tick,
     ) -> Vec<Delivery> {
@@ -460,6 +523,7 @@ impl<S: RaftStore> RaftNode<S> {
                     success: false,
                     match_index: 0,
                     conflict_index: 0,
+                    round,
                 },
                 now,
             )];
@@ -483,6 +547,7 @@ impl<S: RaftStore> RaftNode<S> {
                         success: true,
                         match_index: snap_idx,
                         conflict_index: 0,
+                        round,
                     },
                     now,
                 )];
@@ -495,6 +560,7 @@ impl<S: RaftStore> RaftNode<S> {
                         success: false,
                         match_index: 0,
                         conflict_index: snap_idx + 1,
+                        round,
                     },
                     now,
                 )];
@@ -523,6 +589,7 @@ impl<S: RaftStore> RaftNode<S> {
                     success: true,
                     match_index: matched,
                     conflict_index: 0,
+                    round,
                 },
                 now,
             )];
@@ -546,6 +613,7 @@ impl<S: RaftStore> RaftNode<S> {
                     success: false,
                     match_index: 0,
                     conflict_index,
+                    round,
                 },
                 now,
             )];
@@ -583,6 +651,7 @@ impl<S: RaftStore> RaftNode<S> {
                 success: true,
                 match_index: matched,
                 conflict_index: 0,
+                round,
             },
             now,
         )]
@@ -720,6 +789,7 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                 prev_log_index,
                 prev_log_term,
                 leader_commit,
+                round,
                 entries,
             } => self.handle_append_entries(
                 msg.from,
@@ -728,6 +798,7 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                 prev_log_index,
                 prev_log_term,
                 leader_commit,
+                round,
                 entries,
                 now,
             ),
@@ -736,11 +807,11 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                 success,
                 match_index,
                 conflict_index,
+                round,
             } => {
                 if self.role != ConsensusRole::Leader || term != self.state.current_term {
                     return Vec::new();
                 }
-                self.refresh_lease_and_reads(msg.from, now);
                 if success {
                     let prev_m = *self.match_index.get(&msg.from).unwrap_or(&0);
                     let new_m = prev_m.max(match_index);
@@ -756,6 +827,7 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                     };
                     self.next_index.insert(msg.from, next.max(1));
                 }
+                self.refresh_lease_and_reads(msg.from, round, now);
                 Vec::new()
             }
             RaftRpc::InstallSnapshot {
@@ -778,7 +850,6 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                 last_included_index,
             } => {
                 if self.role == ConsensusRole::Leader && term == self.state.current_term {
-                    self.refresh_lease_and_reads(msg.from, now);
                     let prev_m = *self.match_index.get(&msg.from).unwrap_or(&0);
                     let new_m = prev_m.max(last_included_index);
                     self.match_index.insert(msg.from, new_m);
