@@ -1,5 +1,5 @@
 use michi_sim::Sim;
-use michi_storage::{selftest_lsm, selftest_replay};
+use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
 use michi_verify::{
     check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
     DEFAULT_CASES, HISTORY_OPS,
@@ -29,9 +29,10 @@ fn main() {
         "wal" => run_wal(&args),
         "storage" => run_storage(&args),
         "lsm" => run_lsm(&args),
+        "bench" => run_bench(&args),
         _ => {
             eprintln!(
-                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo] | michi wal [--render] | michi storage [--seed <u64>] [--ops <u64>] | michi lsm [--seed <u64>] [--ops <u64>]"
+                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo] | michi wal [--render] | michi storage [--seed <u64>] [--ops <u64>] | michi lsm [--seed <u64>] [--ops <u64>] | michi bench crash [--seed <u64>] [--kills <u64>]"
             );
             std::process::exit(2);
         }
@@ -163,6 +164,36 @@ fn run_lsm(args: &[String]) {
         }
         Err(error) => {
             eprintln!("lsm selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_bench(args: &[String]) {
+    let sub = args.get(1).map(String::as_str).unwrap_or("");
+    if sub != "crash" {
+        eprintln!("usage: michi bench crash [--seed <u64>] [--kills <u64>]");
+        std::process::exit(2);
+    }
+    let seed = flag(args, "--seed", 42);
+    let kills = flag(args, "--kills", 10_000) as usize;
+    let mut dir = std::env::temp_dir();
+    dir.push(format!("michi-crash-bench-{}", std::process::id()));
+    let cfg = CrashBenchConfig {
+        seed,
+        kills,
+        corruption_trials: 200,
+    };
+    match run_crash_bench(&dir, cfg) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("crash bench failed: {:?}", error);
             std::process::exit(1);
         }
     }

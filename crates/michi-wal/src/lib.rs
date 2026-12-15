@@ -11,7 +11,10 @@ pub use format::{
     decode, decode_put, encode, encode_put, FormatError, Frame, Kind, FORMAT_VERSION, HEADER_LEN,
     MAGIC,
 };
-pub use sys::{raw_syscalls_supported, RawFile, SysError};
+pub use sys::{
+    fault_arm, fault_clear, fault_counters, fault_reset_counters, raw_syscalls_supported,
+    FaultCounters, FaultKind, RawFile, SysError, SyscallOp,
+};
 pub use varint::{decode_u64, encode_u64};
 pub use wal::{
     decode_record, encode_record, CommitReceipt, GroupCommitWal, ReplayMode, ReplayReport, Wal,

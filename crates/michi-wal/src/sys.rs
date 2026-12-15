@@ -1,7 +1,110 @@
+use std::cell::RefCell;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SysError(pub u32);
 
 pub type SysResult<T> = Result<T, SysError>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyscallOp {
+    Open,
+    Write,
+    Read,
+    Fsync,
+    Truncate,
+    Mmap,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaultKind {
+    Eio,
+    PartialWrite { max_bytes: usize },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FaultCounters {
+    pub opens: u64,
+    pub writes: u64,
+    pub reads: u64,
+    pub fsyncs: u64,
+    pub truncates: u64,
+    pub mmaps: u64,
+    pub injected: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ArmedFault {
+    target: Option<SyscallOp>,
+    countdown: u64,
+    kind: FaultKind,
+}
+
+#[derive(Default)]
+struct FaultState {
+    armed: Option<ArmedFault>,
+    counters: FaultCounters,
+}
+
+thread_local! {
+    static FAULT_STATE: RefCell<FaultState> = RefCell::new(FaultState::default());
+}
+
+pub fn fault_arm(target: Option<SyscallOp>, after_calls: u64, kind: FaultKind) {
+    FAULT_STATE.with(|cell| {
+        cell.borrow_mut().armed = Some(ArmedFault {
+            target,
+            countdown: after_calls,
+            kind,
+        });
+    });
+}
+
+pub fn fault_clear() {
+    FAULT_STATE.with(|cell| {
+        cell.borrow_mut().armed = None;
+    });
+}
+
+pub fn fault_counters() -> FaultCounters {
+    FAULT_STATE.with(|cell| cell.borrow().counters)
+}
+
+pub fn fault_reset_counters() {
+    FAULT_STATE.with(|cell| {
+        cell.borrow_mut().counters = FaultCounters::default();
+    });
+}
+
+fn check_fault(op: SyscallOp) -> Option<FaultKind> {
+    FAULT_STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        match op {
+            SyscallOp::Open => state.counters.opens += 1,
+            SyscallOp::Write => state.counters.writes += 1,
+            SyscallOp::Read => state.counters.reads += 1,
+            SyscallOp::Fsync => state.counters.fsyncs += 1,
+            SyscallOp::Truncate => state.counters.truncates += 1,
+            SyscallOp::Mmap => state.counters.mmaps += 1,
+        }
+        let matches = match state.armed {
+            Some(armed) => armed.target.is_none() || armed.target == Some(op),
+            None => false,
+        };
+        if !matches {
+            return None;
+        }
+        let armed = state.armed.as_mut().unwrap();
+        if armed.countdown == 0 {
+            let kind = armed.kind;
+            state.armed = None;
+            state.counters.injected += 1;
+            Some(kind)
+        } else {
+            armed.countdown -= 1;
+            None
+        }
+    })
+}
 
 pub fn raw_syscalls_supported() -> bool {
     cfg!(all(target_os = "linux", target_arch = "x86_64"))
@@ -9,7 +112,7 @@ pub fn raw_syscalls_supported() -> bool {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod raw {
-    use super::{SysError, SysResult};
+    use super::{check_fault, FaultKind, SysError, SysResult, SyscallOp};
     use core::arch::asm;
 
     const SYS_READ: u64 = 0;
@@ -89,6 +192,9 @@ mod raw {
 
     impl RawFile {
         pub fn create(path: &[u8]) -> SysResult<RawFile> {
+            if check_fault(SyscallOp::Open).is_some() {
+                return Err(SysError(5));
+            }
             let cpath = c_string(path)?;
             let flags = O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC;
             let result = unsafe {
@@ -108,6 +214,9 @@ mod raw {
         }
 
         pub fn open(path: &[u8]) -> SysResult<RawFile> {
+            if check_fault(SyscallOp::Open).is_some() {
+                return Err(SysError(5));
+            }
             let cpath = c_string(path)?;
             let result = unsafe {
                 call6(
@@ -126,6 +235,9 @@ mod raw {
         }
 
         pub fn open_or_create(path: &[u8]) -> SysResult<RawFile> {
+            if check_fault(SyscallOp::Open).is_some() {
+                return Err(SysError(5));
+            }
             let cpath = c_string(path)?;
             let flags = O_RDWR | O_CREAT | O_CLOEXEC;
             let result = unsafe {
@@ -145,6 +257,25 @@ mod raw {
         }
 
         pub fn write_all(&self, mut data: &[u8]) -> SysResult<usize> {
+            if let Some(fault) = check_fault(SyscallOp::Write) {
+                match fault {
+                    FaultKind::Eio => return Err(SysError(5)),
+                    FaultKind::PartialWrite { max_bytes } => {
+                        let cut = data.len().min(max_bytes);
+                        if cut > 0 {
+                            let _ = unsafe {
+                                call3(
+                                    SYS_WRITE,
+                                    self.fd as u64,
+                                    data.as_ptr() as u64,
+                                    cut as u64,
+                                )
+                            };
+                        }
+                        return Err(SysError(5));
+                    }
+                }
+            }
             let total = data.len();
             while !data.is_empty() {
                 let result = unsafe {
@@ -165,6 +296,9 @@ mod raw {
         }
 
         pub fn read_all(&self) -> SysResult<Vec<u8>> {
+            if check_fault(SyscallOp::Read).is_some() {
+                return Err(SysError(5));
+            }
             let length = self.len()? as usize;
             let mut out = vec![0u8; length];
             let mut filled = 0usize;
@@ -202,17 +336,26 @@ mod raw {
         }
 
         pub fn truncate(&self, length: u64) -> SysResult<()> {
+            if check_fault(SyscallOp::Truncate).is_some() {
+                return Err(SysError(5));
+            }
             check(unsafe { call3(SYS_FTRUNCATE, self.fd as u64, length, 0) })?;
             self.seek_to(length)?;
             Ok(())
         }
 
         pub fn fsync(&self) -> SysResult<()> {
+            if check_fault(SyscallOp::Fsync).is_some() {
+                return Err(SysError(5));
+            }
             check(unsafe { call3(SYS_FSYNC, self.fd as u64, 0, 0) })?;
             Ok(())
         }
 
         pub fn mmap_ro(&self, length: usize) -> SysResult<Mmap> {
+            if check_fault(SyscallOp::Mmap).is_some() {
+                return Err(SysError(5));
+            }
             let result = unsafe {
                 call6(
                     SYS_MMAP,
@@ -281,6 +424,29 @@ mod raw {
         #[test]
         fn embedded_nul_is_rejected() {
             assert!(RawFile::create(b"bad\0path").is_err());
+        }
+
+        #[test]
+        fn fault_injection_partial_write_and_fsync_failure() {
+            let path = b"/tmp/michi-wal-fault-test.bin";
+            let file = RawFile::create(path).unwrap();
+            super::super::fault_reset_counters();
+
+            super::super::fault_arm(
+                Some(SyscallOp::Write),
+                0,
+                FaultKind::PartialWrite { max_bytes: 5 },
+            );
+            assert_eq!(file.write_all(b"0123456789"), Err(SysError(5)));
+            assert_eq!(file.read_all().unwrap(), b"01234");
+
+            super::super::fault_arm(Some(SyscallOp::Fsync), 0, FaultKind::Eio);
+            assert_eq!(file.fsync(), Err(SysError(5)));
+            assert_eq!(super::super::fault_counters().injected, 2);
+
+            file.fsync().unwrap();
+            drop(file);
+            let _ = std::fs::remove_file("/tmp/michi-wal-fault-test.bin");
         }
     }
 }
