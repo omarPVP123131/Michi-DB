@@ -1,6 +1,8 @@
 use michi_core::NodeId;
 use michi_wal::{decode_u64, encode_u64};
 
+use crate::config::ClusterConfig;
+
 const TAG_REQUEST_VOTE: u8 = 1;
 const TAG_REQUEST_VOTE_RESP: u8 = 2;
 const TAG_APPEND_ENTRIES: u8 = 3;
@@ -8,10 +10,27 @@ const TAG_APPEND_ENTRIES_RESP: u8 = 4;
 const TAG_INSTALL_SNAPSHOT: u8 = 5;
 const TAG_INSTALL_SNAPSHOT_RESP: u8 = 6;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Normal = 0,
+    Config = 1,
+}
+
+impl EntryKind {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(EntryKind::Normal),
+            1 => Some(EntryKind::Config),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogEntry {
     pub index: u64,
     pub term: u64,
+    pub kind: EntryKind,
     pub command: Vec<u8>,
 }
 
@@ -48,6 +67,7 @@ pub enum RaftRpc {
         leader_id: NodeId,
         last_included_index: u64,
         last_included_term: u64,
+        config: ClusterConfig,
         data: Vec<u8>,
     },
     InstallSnapshotResp {
@@ -138,6 +158,7 @@ impl RaftRpc {
                 for e in entries {
                     out.extend_from_slice(&encode_u64(e.index));
                     out.extend_from_slice(&encode_u64(e.term));
+                    out.push(e.kind as u8);
                     push_bytes(&mut out, &e.command);
                 }
             }
@@ -160,6 +181,7 @@ impl RaftRpc {
                 leader_id,
                 last_included_index,
                 last_included_term,
+                config,
                 data,
             } => {
                 out.push(TAG_INSTALL_SNAPSHOT);
@@ -167,6 +189,8 @@ impl RaftRpc {
                 out.extend_from_slice(&encode_u64(*leader_id));
                 out.extend_from_slice(&encode_u64(*last_included_index));
                 out.extend_from_slice(&encode_u64(*last_included_term));
+                let cfg_bytes = config.encode();
+                push_bytes(&mut out, &cfg_bytes);
                 push_bytes(&mut out, data);
             }
             RaftRpc::InstallSnapshotResp {
@@ -205,10 +229,15 @@ impl RaftRpc {
                 let count = take_u64(data, &mut pos)? as usize;
                 let mut entries = Vec::with_capacity(count);
                 for _ in 0..count {
+                    let index = take_u64(data, &mut pos)?;
+                    let eterm = take_u64(data, &mut pos)?;
+                    let kind = EntryKind::from_u8(take_u8(data, &mut pos)?)?;
+                    let command = take_bytes(data, &mut pos)?;
                     entries.push(LogEntry {
-                        index: take_u64(data, &mut pos)?,
-                        term: take_u64(data, &mut pos)?,
-                        command: take_bytes(data, &mut pos)?,
+                        index,
+                        term: eterm,
+                        kind,
+                        command,
                     });
                 }
                 RaftRpc::AppendEntries {
@@ -228,13 +257,26 @@ impl RaftRpc {
                 conflict_index: take_u64(data, &mut pos)?,
                 round: take_u64(data, &mut pos)?,
             },
-            TAG_INSTALL_SNAPSHOT => RaftRpc::InstallSnapshot {
-                term: take_u64(data, &mut pos)?,
-                leader_id: take_u64(data, &mut pos)?,
-                last_included_index: take_u64(data, &mut pos)?,
-                last_included_term: take_u64(data, &mut pos)?,
-                data: take_bytes(data, &mut pos)?,
-            },
+            TAG_INSTALL_SNAPSHOT => {
+                let term = take_u64(data, &mut pos)?;
+                let leader_id = take_u64(data, &mut pos)?;
+                let last_included_index = take_u64(data, &mut pos)?;
+                let last_included_term = take_u64(data, &mut pos)?;
+                let cfg_bytes = take_bytes(data, &mut pos)?;
+                let (config, used) = ClusterConfig::decode(&cfg_bytes)?;
+                if used != cfg_bytes.len() {
+                    return None;
+                }
+                let snap_data = take_bytes(data, &mut pos)?;
+                RaftRpc::InstallSnapshot {
+                    term,
+                    leader_id,
+                    last_included_index,
+                    last_included_term,
+                    config,
+                    data: snap_data,
+                }
+            }
             TAG_INSTALL_SNAPSHOT_RESP => RaftRpc::InstallSnapshotResp {
                 term: take_u64(data, &mut pos)?,
                 last_included_index: take_u64(data, &mut pos)?,
@@ -276,12 +318,14 @@ mod tests {
                     LogEntry {
                         index: 11,
                         term: 4,
+                        kind: EntryKind::Normal,
                         command: b"put k v".to_vec(),
                     },
                     LogEntry {
                         index: 12,
                         term: 4,
-                        command: b"del k".to_vec(),
+                        kind: EntryKind::Config,
+                        command: ClusterConfig::simple([1, 2, 3]).encode(),
                     },
                 ],
             },
@@ -297,6 +341,7 @@ mod tests {
                 leader_id: 1,
                 last_included_index: 50,
                 last_included_term: 4,
+                config: ClusterConfig::simple([1, 2, 3]),
                 data: b"snap-state".to_vec(),
             },
             RaftRpc::InstallSnapshotResp {

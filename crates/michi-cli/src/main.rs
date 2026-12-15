@@ -1,7 +1,7 @@
 use std::io::{self, BufRead, Write};
 
 use michi_net::selftest_net;
-use michi_raft::{run_chaos_suite, selftest_raft, ChaosConfig};
+use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
 use michi_sim::Sim;
 use michi_sql::{highlight_ansi, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
@@ -367,6 +367,22 @@ fn run_net() {
 
 fn run_raft(args: &[String]) {
     let seed = flag(args, "--seed", 42);
+    if args.iter().any(|a| a == "--membership") {
+        match selftest_membership(seed) {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(violation) => {
+                eprintln!("membership invariant violation: {:?}", violation);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--chaos") {
         let seeds = flag(args, "--seeds", 200) as usize;
         let cfg = ChaosConfig {

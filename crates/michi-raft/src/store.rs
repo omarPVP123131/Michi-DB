@@ -1,7 +1,8 @@
 use michi_core::NodeId;
 use michi_wal::{decode_u64, encode_u64, ReplayMode, Wal, WalError, WalOp};
 
-use crate::rpc::LogEntry;
+use crate::config::ClusterConfig;
+use crate::rpc::{EntryKind, LogEntry};
 
 const RAFT_STATE_KEY: &[u8] = b"__raft_state";
 
@@ -9,6 +10,7 @@ const RAFT_STATE_KEY: &[u8] = b"__raft_state";
 pub struct Snapshot {
     pub last_included_index: u64,
     pub last_included_term: u64,
+    pub config: ClusterConfig,
     pub data: Vec<u8>,
 }
 
@@ -65,12 +67,16 @@ fn encode_state(state: &PersistentState) -> Vec<u8> {
     }
     out.extend_from_slice(&encode_u64(state.snapshot.last_included_index));
     out.extend_from_slice(&encode_u64(state.snapshot.last_included_term));
+    let snap_cfg = state.snapshot.config.encode();
+    out.extend_from_slice(&encode_u64(snap_cfg.len() as u64));
+    out.extend_from_slice(&snap_cfg);
     out.extend_from_slice(&encode_u64(state.snapshot.data.len() as u64));
     out.extend_from_slice(&state.snapshot.data);
     out.extend_from_slice(&encode_u64(state.log.len() as u64));
     for entry in &state.log {
         out.extend_from_slice(&encode_u64(entry.index));
         out.extend_from_slice(&encode_u64(entry.term));
+        out.push(entry.kind as u8);
         out.extend_from_slice(&encode_u64(entry.command.len() as u64));
         out.extend_from_slice(&entry.command);
     }
@@ -100,6 +106,18 @@ fn decode_state(data: &[u8]) -> Option<PersistentState> {
     pos += u1;
     let (snap_term, u2) = decode_u64(&data[pos..]).ok()?;
     pos += u2;
+    let (cfg_len, uc) = decode_u64(&data[pos..]).ok()?;
+    pos += uc;
+    let cfg_len = cfg_len as usize;
+    if pos + cfg_len > data.len() {
+        return None;
+    }
+    let (snap_cfg, used_cfg) = ClusterConfig::decode(&data[pos..pos + cfg_len])?;
+    if used_cfg != cfg_len {
+        return None;
+    }
+    pos += cfg_len;
+
     let (snap_len, u3) = decode_u64(&data[pos..]).ok()?;
     pos += u3;
     let snap_len = snap_len as usize;
@@ -117,8 +135,13 @@ fn decode_state(data: &[u8]) -> Option<PersistentState> {
         pos += ua;
         let (term, ub) = decode_u64(&data[pos..]).ok()?;
         pos += ub;
-        let (clen, uc) = decode_u64(&data[pos..]).ok()?;
-        pos += uc;
+        if pos >= data.len() {
+            return None;
+        }
+        let kind = EntryKind::from_u8(data[pos])?;
+        pos += 1;
+        let (clen, ul) = decode_u64(&data[pos..]).ok()?;
+        pos += ul;
         let clen = clen as usize;
         if pos + clen > data.len() {
             return None;
@@ -128,6 +151,7 @@ fn decode_state(data: &[u8]) -> Option<PersistentState> {
         log.push(LogEntry {
             index,
             term,
+            kind,
             command,
         });
     }
@@ -142,6 +166,7 @@ fn decode_state(data: &[u8]) -> Option<PersistentState> {
         snapshot: Snapshot {
             last_included_index: snap_idx,
             last_included_term: snap_term,
+            config: snap_cfg,
             data: snap_data,
         },
     })
@@ -215,17 +240,20 @@ mod tests {
                 LogEntry {
                     index: 11,
                     term: 6,
+                    kind: EntryKind::Normal,
                     command: b"set x=1".to_vec(),
                 },
                 LogEntry {
                     index: 12,
                     term: 7,
-                    command: b"set y=2".to_vec(),
+                    kind: EntryKind::Config,
+                    command: ClusterConfig::simple([1, 2, 3]).encode(),
                 },
             ],
             snapshot: Snapshot {
                 last_included_index: 10,
                 last_included_term: 5,
+                config: ClusterConfig::simple([1, 2, 3]),
                 data: b"snap-10".to_vec(),
             },
         };

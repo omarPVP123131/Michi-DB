@@ -260,8 +260,10 @@ fn eval_node_kv(node: &RaftNode<MemoryRaftStore>, up_to: u64) -> BTreeMap<Vec<u8
         if entry.index > up_to {
             break;
         }
-        if let Some((k, v)) = decode_kv_cmd(&entry.command) {
-            map.insert(k, v);
+        if entry.kind == crate::rpc::EntryKind::Normal {
+            if let Some((k, v)) = decode_kv_cmd(&entry.command) {
+                map.insert(k, v);
+            }
         }
     }
     map

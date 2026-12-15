@@ -4,7 +4,8 @@ use michi_core::{Delivery, NodeId, Tick};
 use michi_rng::Pcg32;
 use michi_traits::{Consensus, ConsensusRole};
 
-use crate::rpc::{LogEntry, RaftRpc};
+use crate::config::{ClusterConfig, ConfigChangeError};
+use crate::rpc::{EntryKind, LogEntry, RaftRpc};
 use crate::store::{PersistentState, RaftStore, Snapshot};
 
 #[derive(Clone, Copy, Debug)]
@@ -38,7 +39,8 @@ struct ReadIndexReq {
 
 pub struct RaftNode<S: RaftStore> {
     id: NodeId,
-    peers: Vec<NodeId>,
+    initial_config: ClusterConfig,
+    config: ClusterConfig,
     cfg: RaftConfig,
     rng: Pcg32,
     store: S,
@@ -74,15 +76,28 @@ impl<S: RaftStore> RaftNode<S> {
         store: S,
         now: Tick,
     ) -> Self {
+        let mut voters: BTreeSet<NodeId> = peers.into_iter().collect();
+        voters.insert(id);
+        let initial_config = ClusterConfig::simple(voters);
+        Self::new_with_config(id, initial_config, cfg, store, now)
+    }
+
+    pub fn new_with_config(
+        id: NodeId,
+        initial_config: ClusterConfig,
+        cfg: RaftConfig,
+        store: S,
+        now: Tick,
+    ) -> Self {
         let state = store.load();
-        let mut rng = Pcg32::new(cfg.seed ^ id.wrapping_mul(0x9e37_79b9_7f4a_7c15), id + 1);
+        let rng = Pcg32::new(cfg.seed ^ id.wrapping_mul(0x9e37_79b9_7f4a_7c15), id + 1);
         let span = cfg.election_max.saturating_sub(cfg.election_min).max(1);
-        let election_deadline = now + cfg.election_min + rng.below(span);
         let snap_idx = state.snapshot.last_included_index;
 
-        Self {
+        let mut node = Self {
             id,
-            peers,
+            initial_config: initial_config.clone(),
+            config: initial_config,
             cfg,
             rng,
             store,
@@ -93,7 +108,7 @@ impl<S: RaftStore> RaftNode<S> {
             commit_index: snap_idx,
             last_applied: snap_idx,
             applied: Vec::new(),
-            election_deadline,
+            election_deadline: 0,
             heartbeat_deadline: now,
             votes_received: BTreeSet::new(),
             next_index: BTreeMap::new(),
@@ -104,15 +119,48 @@ impl<S: RaftStore> RaftNode<S> {
             lease_until: 0,
             pending_reads: Vec::new(),
             confirmed_reads: Vec::new(),
+        };
+        node.recompute_config();
+        let base_min = if node.config.is_witness(id) {
+            cfg.election_min.saturating_mul(2)
+        } else {
+            cfg.election_min
+        };
+        node.election_deadline = now + base_min + node.rng.below(span);
+        node
+    }
+
+    fn recompute_config(&mut self) {
+        for entry in self.state.log.iter().rev() {
+            if entry.kind == EntryKind::Config {
+                if let Some((decoded, _)) = ClusterConfig::decode(&entry.command) {
+                    self.config = decoded;
+                    return;
+                }
+            }
+        }
+        if !self.state.snapshot.config.is_empty() {
+            self.config = self.state.snapshot.config.clone();
+        } else {
+            self.config = self.initial_config.clone();
         }
     }
 
-    pub fn quorum(&self) -> usize {
-        (self.peers.len() + 1) / 2 + 1
+    fn latest_config_log_index(&self) -> Option<u64> {
+        self.state
+            .log
+            .iter()
+            .rev()
+            .find(|e| e.kind == EntryKind::Config)
+            .map(|e| e.index)
     }
 
-    pub fn peers(&self) -> &[NodeId] {
-        &self.peers
+    pub fn config(&self) -> &ClusterConfig {
+        &self.config
+    }
+
+    pub fn peers(&self) -> Vec<NodeId> {
+        self.config.all_peers(self.id)
     }
 
     pub fn leader_id(&self) -> Option<NodeId> {
@@ -187,6 +235,97 @@ impl<S: RaftStore> RaftNode<S> {
         self.store
     }
 
+    pub fn match_index_of(&self, peer: NodeId) -> u64 {
+        *self.match_index.get(&peer).unwrap_or(&0)
+    }
+
+    pub fn propose_config_change(
+        &mut self,
+        target_voters: BTreeSet<NodeId>,
+        learners: BTreeSet<NodeId>,
+        witnesses: BTreeSet<NodeId>,
+    ) -> Result<u64, ConfigChangeError> {
+        if self.role != ConsensusRole::Leader {
+            return Err(ConfigChangeError::NotLeader);
+        }
+        if self.config.is_joint() {
+            return Err(ConfigChangeError::ChangeInProgress);
+        }
+        if target_voters.is_empty() {
+            return Err(ConfigChangeError::EmptyVoters);
+        }
+
+        let new_cfg = if target_voters == self.config.voters {
+            ClusterConfig {
+                voters: target_voters,
+                next_voters: None,
+                learners,
+                witnesses,
+            }
+        } else {
+            ClusterConfig {
+                voters: self.config.voters.clone(),
+                next_voters: Some(target_voters),
+                learners,
+                witnesses,
+            }
+        };
+
+        let idx = self.append_config_entry(new_cfg);
+        Ok(idx)
+    }
+
+    pub fn add_learner(&mut self, learner_id: NodeId) -> Result<u64, ConfigChangeError> {
+        let mut learners = self.config.learners.clone();
+        learners.insert(learner_id);
+        self.propose_config_change(
+            self.config.voters.clone(),
+            learners,
+            self.config.witnesses.clone(),
+        )
+    }
+
+    pub fn promote_learner(&mut self, learner_id: NodeId) -> Result<u64, ConfigChangeError> {
+        if !self.config.learners.contains(&learner_id) {
+            return Err(ConfigChangeError::UnknownLearner);
+        }
+        let mut target_voters = self.config.voters.clone();
+        target_voters.insert(learner_id);
+        let mut learners = self.config.learners.clone();
+        learners.remove(&learner_id);
+        self.propose_config_change(target_voters, learners, self.config.witnesses.clone())
+    }
+
+    pub fn remove_voter(&mut self, voter_id: NodeId) -> Result<u64, ConfigChangeError> {
+        let mut target_voters = self.config.voters.clone();
+        target_voters.remove(&voter_id);
+        let mut witnesses = self.config.witnesses.clone();
+        witnesses.remove(&voter_id);
+        self.propose_config_change(target_voters, self.config.learners.clone(), witnesses)
+    }
+
+    fn append_config_entry(&mut self, new_cfg: ClusterConfig) -> u64 {
+        let index = self.last_log_index() + 1;
+        let term = self.state.current_term;
+        let encoded = new_cfg.encode();
+        self.state.log.push(LogEntry {
+            index,
+            term,
+            kind: EntryKind::Config,
+            command: encoded,
+        });
+        self.recompute_config();
+        for peer in self.config.all_peers(self.id) {
+            self.next_index.entry(peer).or_insert(1);
+            self.match_index.entry(peer).or_insert(0);
+        }
+        self.match_index.insert(self.id, index);
+        self.persist();
+        self.heartbeat_deadline = 0;
+        self.advance_leader_commit();
+        index
+    }
+
     pub fn read_lease_valid(&self, now: Tick) -> Option<u64> {
         if self.role == ConsensusRole::Leader
             && self.commit_index >= self.leader_start_index
@@ -203,7 +342,7 @@ impl<S: RaftStore> RaftNode<S> {
             return None;
         }
         let read_index = self.commit_index;
-        if self.quorum() == 1 {
+        if self.config.is_single_voter(self.id) {
             self.confirmed_reads.push((req_id, read_index));
             return Some(Vec::new());
         }
@@ -233,12 +372,28 @@ impl<S: RaftStore> RaftNode<S> {
             Some(t) => t,
             None => return false,
         };
+        let mut snap_cfg = self.initial_config.clone();
+        if !self.state.snapshot.config.is_empty() {
+            snap_cfg = self.state.snapshot.config.clone();
+        }
+        for e in &self.state.log {
+            if e.index > up_to_index {
+                break;
+            }
+            if e.kind == EntryKind::Config {
+                if let Some((decoded, _)) = ClusterConfig::decode(&e.command) {
+                    snap_cfg = decoded;
+                }
+            }
+        }
         self.state.snapshot = Snapshot {
             last_included_index: up_to_index,
             last_included_term: term,
+            config: snap_cfg,
             data,
         };
         self.state.log.retain(|e| e.index > up_to_index);
+        self.recompute_config();
         self.persist();
         true
     }
@@ -253,7 +408,12 @@ impl<S: RaftStore> RaftNode<S> {
             .election_max
             .saturating_sub(self.cfg.election_min)
             .max(1);
-        self.election_deadline = now + self.cfg.election_min + self.rng.below(span);
+        let base_min = if self.config.is_witness(self.id) {
+            self.cfg.election_min.saturating_mul(2)
+        } else {
+            self.cfg.election_min
+        };
+        self.election_deadline = now + base_min + self.rng.below(span);
     }
 
     fn send_rpc(&self, to: NodeId, rpc: RaftRpc, now: Tick) -> Delivery {
@@ -281,6 +441,10 @@ impl<S: RaftStore> RaftNode<S> {
     }
 
     fn start_election(&mut self, now: Tick) -> Vec<Delivery> {
+        if !self.config.is_voter(self.id) {
+            self.reset_election_deadline(now);
+            return Vec::new();
+        }
         self.state.current_term += 1;
         self.role = ConsensusRole::Candidate;
         self.state.voted_for = Some(self.id);
@@ -290,7 +454,7 @@ impl<S: RaftStore> RaftNode<S> {
         self.reset_election_deadline(now);
         self.persist();
 
-        if self.votes_received.len() >= self.quorum() {
+        if self.config.has_quorum(&self.votes_received) {
             return self.become_leader(now);
         }
 
@@ -300,9 +464,10 @@ impl<S: RaftStore> RaftNode<S> {
             last_log_index: self.last_log_index(),
             last_log_term: self.last_log_term(),
         };
-        self.peers
-            .iter()
-            .map(|&p| self.send_rpc(p, rpc.clone(), now))
+        self.config
+            .all_voters(self.id)
+            .into_iter()
+            .map(|p| self.send_rpc(p, rpc.clone(), now))
             .collect()
     }
 
@@ -320,20 +485,20 @@ impl<S: RaftStore> RaftNode<S> {
         self.state.log.push(LogEntry {
             index: noop_index,
             term,
+            kind: EntryKind::Normal,
             command: Vec::new(),
         });
         self.leader_start_index = noop_index;
         self.persist();
 
-        let next = noop_index;
-        for &peer in &self.peers {
-            self.next_index.insert(peer, next);
+        for peer in self.config.all_peers(self.id) {
+            self.next_index.insert(peer, noop_index);
             self.match_index.insert(peer, 0);
         }
         self.match_index.insert(self.id, noop_index);
         self.lease_acks.insert(self.id, now);
         self.lease_until = 0;
-        if self.quorum() == 1 {
+        if self.config.is_single_voter(self.id) {
             self.commit_index = noop_index;
             self.apply_committed();
             let dur = self.cfg.election_min.saturating_sub(self.cfg.lease_margin);
@@ -354,9 +519,10 @@ impl<S: RaftStore> RaftNode<S> {
             }
         }
         self.lease_acks.insert(self.id, now);
-        let mut out = Vec::with_capacity(self.peers.len());
+        let peers = self.config.all_peers(self.id);
+        let mut out = Vec::with_capacity(peers.len());
         let snap_idx = self.state.snapshot.last_included_index;
-        for &peer in &self.peers {
+        for peer in peers {
             let next = *self.next_index.get(&peer).unwrap_or(&1);
             if next <= snap_idx && snap_idx > 0 {
                 let rpc = RaftRpc::InstallSnapshot {
@@ -364,6 +530,7 @@ impl<S: RaftStore> RaftNode<S> {
                     leader_id: self.id,
                     last_included_index: snap_idx,
                     last_included_term: self.state.snapshot.last_included_term,
+                    config: self.state.snapshot.config.clone(),
                     data: self.state.snapshot.data.clone(),
                 };
                 out.push(self.send_rpc(peer, rpc, now));
@@ -397,10 +564,11 @@ impl<S: RaftStore> RaftNode<S> {
         if self.last_applied < base {
             self.last_applied = base;
         }
+        let is_witness = self.config.is_witness(self.id);
         while self.last_applied < self.commit_index {
             let next_idx = self.last_applied + 1;
             if let Some(entry) = self.entry_at(next_idx).cloned() {
-                if !entry.command.is_empty() {
+                if !is_witness && entry.kind == EntryKind::Normal && !entry.command.is_empty() {
                     self.applied.push(entry);
                 }
             }
@@ -410,21 +578,53 @@ impl<S: RaftStore> RaftNode<S> {
 
     fn advance_leader_commit(&mut self) {
         let last = self.last_log_index();
-        let quorum = self.quorum();
         for n in ((self.commit_index + 1)..=last).rev() {
             if self.term_at(n) != Some(self.state.current_term) {
                 continue;
             }
-            let replicated = self
+            let acked: BTreeSet<NodeId> = self
                 .match_index
-                .values()
-                .filter(|&&m| m >= n)
-                .count();
-            if replicated >= quorum {
+                .iter()
+                .filter(|(_, &m)| m >= n)
+                .map(|(&id, _)| id)
+                .collect();
+            if self.config.has_quorum(&acked) {
                 self.commit_index = n;
                 self.apply_committed();
                 break;
             }
+        }
+        self.maybe_finalize_config_transition();
+    }
+
+    fn maybe_finalize_config_transition(&mut self) {
+        if self.role != ConsensusRole::Leader {
+            return;
+        }
+        let cfg_idx = match self.latest_config_log_index() {
+            Some(i) if i <= self.commit_index => i,
+            _ => return,
+        };
+        let _ = cfg_idx;
+
+        if self.config.is_joint() {
+            if let Some(target_voters) = self.config.next_voters.clone() {
+                let c_new = ClusterConfig {
+                    voters: target_voters,
+                    next_voters: None,
+                    learners: self.config.learners.clone(),
+                    witnesses: self.config.witnesses.clone(),
+                };
+                self.append_config_entry(c_new);
+            }
+        } else if !self.config.is_voter(self.id) {
+            self.role = ConsensusRole::Follower;
+            self.leader_id = None;
+            self.leader_start_index = 0;
+            self.lease_until = 0;
+            self.pending_reads.clear();
+            self.round_sent_at.clear();
+            self.lease_acks.clear();
         }
     }
 
@@ -438,11 +638,7 @@ impl<S: RaftStore> RaftNode<S> {
         let prev_peer = *self.lease_acks.get(&from).unwrap_or(&0);
         self.lease_acks.insert(from, prev_peer.max(sent_tick));
 
-        let quorum = self.quorum();
-        let mut ticks: Vec<Tick> = self.lease_acks.values().copied().collect();
-        ticks.sort_unstable_by(|a, b| b.cmp(a));
-        if ticks.len() >= quorum {
-            let quorum_tick = ticks[quorum - 1];
+        if let Some(quorum_tick) = self.config.quorum_tick(&self.lease_acks) {
             let dur = self.cfg.election_min.saturating_sub(self.cfg.lease_margin);
             let candidate_until = quorum_tick.saturating_add(dur);
             if candidate_until > self.lease_until {
@@ -455,7 +651,7 @@ impl<S: RaftStore> RaftNode<S> {
             if round >= req.min_round {
                 req.acks.insert(from);
             }
-            if req.acks.len() >= quorum && self.last_applied >= req.read_index {
+            if self.config.has_quorum(&req.acks) && self.last_applied >= req.read_index {
                 self.confirmed_reads.push((req.id, req.read_index));
             } else {
                 remaining.push(req);
@@ -473,7 +669,7 @@ impl<S: RaftStore> RaftNode<S> {
         last_log_term: u64,
         now: Tick,
     ) -> Vec<Delivery> {
-        if term < self.state.current_term {
+        if term < self.state.current_term || !self.config.is_voter(self.id) {
             return vec![self.send_rpc(
                 from,
                 RaftRpc::RequestVoteResp {
@@ -576,6 +772,7 @@ impl<S: RaftStore> RaftNode<S> {
                 }
             }
             if changed {
+                self.recompute_config();
                 self.persist();
             }
             if leader_commit > self.commit_index {
@@ -636,6 +833,7 @@ impl<S: RaftStore> RaftNode<S> {
             }
         }
         if changed {
+            self.recompute_config();
             self.persist();
         }
 
@@ -664,6 +862,7 @@ impl<S: RaftStore> RaftNode<S> {
         leader_id: NodeId,
         last_included_index: u64,
         last_included_term: u64,
+        config: ClusterConfig,
         data: Vec<u8>,
         now: Tick,
     ) -> Vec<Delivery> {
@@ -690,6 +889,7 @@ impl<S: RaftStore> RaftNode<S> {
             self.state.snapshot = Snapshot {
                 last_included_index,
                 last_included_term,
+                config,
                 data,
             };
             if self.commit_index < last_included_index {
@@ -698,6 +898,7 @@ impl<S: RaftStore> RaftNode<S> {
             if self.last_applied < last_included_index {
                 self.last_applied = last_included_index;
             }
+            self.recompute_config();
             self.persist();
         }
 
@@ -730,6 +931,9 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
     }
 
     fn tick(&mut self, now: Tick) -> Vec<Delivery> {
+        if self.config.is_learner(self.id) {
+            return Vec::new();
+        }
         match self.role {
             ConsensusRole::Leader => {
                 if now >= self.heartbeat_deadline {
@@ -777,7 +981,7 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                     && vote_granted
                 {
                     self.votes_received.insert(msg.from);
-                    if self.votes_received.len() >= self.quorum() {
+                    if self.config.has_quorum(&self.votes_received) {
                         return self.become_leader(now);
                     }
                 }
@@ -827,7 +1031,9 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                     };
                     self.next_index.insert(msg.from, next.max(1));
                 }
-                self.refresh_lease_and_reads(msg.from, round, now);
+                if self.role == ConsensusRole::Leader {
+                    self.refresh_lease_and_reads(msg.from, round, now);
+                }
                 Vec::new()
             }
             RaftRpc::InstallSnapshot {
@@ -835,6 +1041,7 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                 leader_id,
                 last_included_index,
                 last_included_term,
+                config,
                 data,
             } => self.handle_install_snapshot(
                 msg.from,
@@ -842,6 +1049,7 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
                 leader_id,
                 last_included_index,
                 last_included_term,
+                config,
                 data,
                 now,
             ),
@@ -870,12 +1078,13 @@ impl<S: RaftStore> Consensus for RaftNode<S> {
         self.state.log.push(LogEntry {
             index,
             term,
+            kind: EntryKind::Normal,
             command: payload,
         });
         self.persist();
         self.match_index.insert(self.id, index);
         self.heartbeat_deadline = 0;
-        if self.quorum() == 1 {
+        if self.config.is_single_voter(self.id) {
             self.commit_index = index;
             self.apply_committed();
         }
