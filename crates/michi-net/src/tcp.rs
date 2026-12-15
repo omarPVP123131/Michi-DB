@@ -9,8 +9,20 @@ use std::time::{Duration, Instant};
 use michi_core::{Delivery, NodeId, Tick};
 use michi_traits::{Clock, Network, RealClock, RealStorage, Storage};
 
+use crate::crypto::KeyRing;
 use crate::flow::{FlowConfig, FlowController};
 use crate::frame::{FrameDecoder, FrameError, MsgKind, WireFrame};
+
+pub const WIRE_FLAG_ENCRYPTED: u16 = 0x0001;
+
+fn frame_aad(from: NodeId, to: NodeId, seq: u64, kind: MsgKind) -> [u8; 25] {
+    let mut aad = [0u8; 25];
+    aad[0..8].copy_from_slice(&from.to_le_bytes());
+    aad[8..16].copy_from_slice(&to.to_le_bytes());
+    aad[16..24].copy_from_slice(&seq.to_le_bytes());
+    aad[24] = kind as u8;
+    aad
+}
 
 struct NodeEndpoint {
     addr: SocketAddr,
@@ -22,10 +34,12 @@ pub struct TcpNetwork {
     nodes: BTreeMap<NodeId, NodeEndpoint>,
     peers: BTreeMap<NodeId, SocketAddr>,
     inbox: Arc<Mutex<Vec<Delivery>>>,
+    keyring: Arc<Mutex<Option<KeyRing>>>,
     flow: BTreeMap<NodeId, FlowController>,
     partitions: Vec<(NodeId, NodeId, Tick)>,
     next_seq: u64,
     sent_frames: u64,
+    encrypted_frames: u64,
     partitioned_drops: u64,
     corrupt_frames: Arc<Mutex<u64>>,
 }
@@ -36,13 +50,41 @@ impl TcpNetwork {
             nodes: BTreeMap::new(),
             peers: BTreeMap::new(),
             inbox: Arc::new(Mutex::new(Vec::new())),
+            keyring: Arc::new(Mutex::new(None)),
             flow: BTreeMap::new(),
             partitions: Vec::new(),
             next_seq: 1,
             sent_frames: 0,
+            encrypted_frames: 0,
             partitioned_drops: 0,
             corrupt_frames: Arc::new(Mutex::new(0)),
         }
+    }
+
+    pub fn enable_encryption(&mut self, initial_key: [u8; 32]) {
+        *self.keyring.lock().unwrap() = Some(KeyRing::new(initial_key));
+    }
+
+    pub fn rotate_key(&mut self, next_key: [u8; 32]) -> Option<u32> {
+        let mut guard = self.keyring.lock().unwrap();
+        guard.as_mut().map(|kr| kr.rotate(next_key))
+    }
+
+    pub fn key_rotations(&self) -> u64 {
+        self.keyring
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|kr| kr.rotations())
+            .unwrap_or(0)
+    }
+
+    pub fn encrypted_frames(&self) -> u64 {
+        self.encrypted_frames
+    }
+
+    pub fn addr_of(&self, node_id: NodeId) -> Option<SocketAddr> {
+        self.peers.get(&node_id).copied()
     }
 
     pub fn bind_local(&mut self, node_id: NodeId) -> Result<SocketAddr, std::io::Error> {
@@ -52,6 +94,7 @@ impl TcpNetwork {
         let stop_clone = Arc::clone(&stop);
         let inbox = Arc::clone(&self.inbox);
         let corrupt = Arc::clone(&self.corrupt_frames);
+        let keyring = Arc::clone(&self.keyring);
 
         let handle = thread::spawn(move || {
             for incoming in listener.incoming() {
@@ -74,6 +117,20 @@ impl TcpNetwork {
                                                 || frame.kind == MsgKind::Raft
                                                 || frame.kind == MsgKind::Gossip
                                             {
+                                                let payload = if frame.flags & WIRE_FLAG_ENCRYPTED != 0 {
+                                                    let aad = frame_aad(frame.from, frame.to, frame.seq, frame.kind);
+                                                    let kr_guard = keyring.lock().unwrap();
+                                                    match kr_guard.as_ref().and_then(|kr| kr.open(&aad, &frame.payload).ok()) {
+                                                        Some(plain) => plain,
+                                                        None => {
+                                                            let mut c = corrupt.lock().unwrap();
+                                                            *c += 1;
+                                                            continue;
+                                                        }
+                                                    }
+                                                } else {
+                                                    frame.payload
+                                                };
                                                 let ack = WireFrame {
                                                     kind: MsgKind::Ack,
                                                     flags: 0,
@@ -88,7 +145,7 @@ impl TcpNetwork {
                                                     from: frame.from,
                                                     to: frame.to,
                                                     at: frame.seq,
-                                                    payload: frame.payload,
+                                                    payload,
                                                 });
                                             }
                                         }
@@ -141,21 +198,34 @@ impl TcpNetwork {
         let seq = self.next_seq;
         self.next_seq += 1;
 
+        let (wire_flags, wire_payload) = {
+            let mut kr_guard = self.keyring.lock().unwrap();
+            match kr_guard.as_mut() {
+                Some(kr) => {
+                    let aad = frame_aad(from, to, seq, kind);
+                    let sealed = kr.seal(&aad, &payload);
+                    self.encrypted_frames += 1;
+                    (WIRE_FLAG_ENCRYPTED, sealed)
+                }
+                None => (0, payload),
+            }
+        };
+
         let fc = self
             .flow
             .entry(to)
             .or_insert_with(|| FlowController::new(FlowConfig::default()));
-        if fc.on_send(seq, payload.len()).is_err() {
+        if fc.on_send(seq, wire_payload.len()).is_err() {
             return false;
         }
 
         let frame = WireFrame {
             kind,
-            flags: 0,
+            flags: wire_flags,
             seq,
             from,
             to,
-            payload,
+            payload: wire_payload,
         };
         let encoded = frame.encode();
 

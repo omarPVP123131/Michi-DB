@@ -6,11 +6,14 @@ version = 3
 name = "michi-cli"
 version = "0.1.0"
 dependencies = [
+ "michi-core",
  "michi-net",
  "michi-raft",
+ "michi-rng",
  "michi-sim",
  "michi-sql",
  "michi-storage",
+ "michi-traits",
  "michi-txn",
  "michi-verify",
  "michi-wal",
@@ -25,6 +28,7 @@ name = "michi-net"
 version = "0.1.0"
 dependencies = [
  "michi-core",
+ "michi-rng",
  "michi-traits",
  "michi-wal",
 ]

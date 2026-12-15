@@ -1,3 +1,5 @@
+mod chaos;
+
 use std::io::{self, BufRead, Write};
 
 use michi_net::selftest_net;
@@ -40,9 +42,10 @@ fn main() {
         "shell" => run_shell(&args),
         "net" => run_net(),
         "raft" => run_raft(&args),
+        "chaos" => run_chaos(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net | raft [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net | raft [--chaos|--membership] | chaos [--nodes <u64>] [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -414,6 +417,24 @@ fn run_raft(args: &[String]) {
         }
         Err(violation) => {
             eprintln!("raft invariant violation: {:?}", violation);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_chaos(args: &[String]) {
+    let nodes = flag(args, "--nodes", 3) as usize;
+    let seed = flag(args, "--seed", 42);
+    match chaos::run_real_cluster_chaos(nodes, seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("real chaos failed: {}", error);
             std::process::exit(1);
         }
     }
