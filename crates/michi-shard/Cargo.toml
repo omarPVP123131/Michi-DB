@@ -1,0 +1,11 @@
+[package]
+name = "michi-shard"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Range/hash partitioning, online tablet split/merge and replica rebalancing for michi-db"
+
+[dependencies]
+michi-core = { path = "../michi-core" }
+michi-rng = { path = "../michi-rng" }
+michi-wal = { path = "../michi-wal" }

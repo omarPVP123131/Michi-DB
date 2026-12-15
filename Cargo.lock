@@ -10,6 +10,7 @@ dependencies = [
  "michi-net",
  "michi-raft",
  "michi-rng",
+ "michi-shard",
  "michi-sim",
  "michi-sql",
  "michi-storage",
@@ -47,6 +48,15 @@ dependencies = [
 [[package]]
 name = "michi-rng"
 version = "0.1.0"
+
+[[package]]
+name = "michi-shard"
+version = "0.1.0"
+dependencies = [
+ "michi-core",
+ "michi-rng",
+ "michi-wal",
+]
 
 [[package]]
 name = "michi-sim"

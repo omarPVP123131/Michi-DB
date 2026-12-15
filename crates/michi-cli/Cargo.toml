@@ -14,6 +14,7 @@ michi-core = { path = "../michi-core" }
 michi-net = { path = "../michi-net" }
 michi-raft = { path = "../michi-raft" }
 michi-rng = { path = "../michi-rng" }
+michi-shard = { path = "../michi-shard" }
 michi-sim = { path = "../michi-sim" }
 michi-sql = { path = "../michi-sql" }
 michi-storage = { path = "../michi-storage" }

@@ -4,6 +4,7 @@ use std::io::{self, BufRead, Write};
 
 use michi_net::selftest_net;
 use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
+use michi_shard::selftest_shard;
 use michi_sim::Sim;
 use michi_sql::{highlight_ansi, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
@@ -43,9 +44,10 @@ fn main() {
         "net" => run_net(),
         "raft" => run_raft(&args),
         "chaos" => run_chaos(&args),
+        "shard" => run_shard(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net | raft [--chaos|--membership] | chaos [--nodes <u64>] [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net | raft [--chaos|--membership] | chaos [--nodes <u64>] [--seed <u64>] | shard [--seed <u64>] [--ops <u64>]"
             );
             std::process::exit(2);
         }
@@ -435,6 +437,24 @@ fn run_chaos(args: &[String]) {
         }
         Err(error) => {
             eprintln!("real chaos failed: {}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_shard(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let ops = flag(args, "--ops", 1000) as usize;
+    match selftest_shard(seed, ops) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("shard selftest failed: {:?}", error);
             std::process::exit(1);
         }
     }
