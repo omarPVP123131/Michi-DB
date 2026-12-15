@@ -1,9 +1,9 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S3**
-- Seed del último fallo: ninguno (36 tests verdes)
-- Siguiente slice: **S4** — CRC32C/xxHash propios, varint, formato binario versionado con golden files, syscalls crudos para `fsync`/`mmap` y SIMD en el bitpacking (crate `michi-wal`)
-- Entrada de S4: S3 verde y los comandos de abajo funcionando
+- Último slice cerrado: **S4**
+- Seed del último fallo: ninguno (63 tests verdes)
+- Siguiente slice: **S5** — WAL + group commit + skiplist/MemTable + replay tras reinicio (crates `michi-wal` y `michi-storage`)
+- Entrada de S5: S4 verde y los comandos de abajo funcionando
 
 ## Comandos de demostración
 
@@ -22,6 +22,12 @@ cargo run --release -p michi-cli --bin michi -- verify --seed 42
 Debe imprimir `accepted=100 violations=100 minimal=100`, los 4 mutantes `caught` y `status: OK`.
 
 ```
+cargo run --release -p michi-cli --bin michi -- wal
+```
+
+Debe imprimir `simd=true`, `raw_syscalls=true` con `fsynced=true`, `readback_matches=true` y `status: OK`.
+
+```
 cargo run --release -p michi-cli --bin michi -- verify --demo
 ```
 
@@ -32,11 +38,12 @@ Golden (regenerables con el propio binario):
 ```
 cargo run --release -p michi-cli --bin michi -- verify --render --seed 42
 cargo run --release -p michi-cli --bin michi -- verify --report --seed 42 --cases 100
+cargo run --release -p michi-cli --bin michi -- wal --render
 ```
 
 ## Arquitectura actual
 
-Workspace con 6 crates: `michi-core`, `michi-rng`, `michi-traits`, `michi-sim`, `michi-verify` (→ `michi-core`, `michi-rng`), `michi-cli` (único binario `michi`). Grafo acíclico, cero crates externos; solo dependencias `path` internas.
+Workspace con 7 crates: `michi-core`, `michi-rng`, `michi-traits`, `michi-sim`, `michi-verify` (→ `michi-core`, `michi-rng`), `michi-wal` (sin dependencias) y `michi-cli` (único binario `michi`). Grafo acíclico, cero crates externos; solo dependencias `path` internas.
 
 ## Notas
 
