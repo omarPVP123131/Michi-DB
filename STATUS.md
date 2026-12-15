@@ -1,11 +1,20 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S4**
-- Seed del último fallo: ninguno (63 tests verdes)
-- Siguiente slice: **S5** — WAL + group commit + skiplist/MemTable + replay tras reinicio (crates `michi-wal` y `michi-storage`)
-- Entrada de S5: S4 verde y los comandos de abajo funcionando
+- Último slice cerrado: **S5**
+- Seed del último fallo: ninguno (72 tests verdes)
+- Siguiente slice: **S6** — SSTables por bloques, bloom filters, índice sparse, flush, merge de niveles y compaction (crate `michi-storage`)
+- Entrada de S6: S5 verde y los comandos de abajo funcionando
 
 ## Comandos de demostración
+
+```
+cargo run --release -p michi-cli --bin michi -- storage --seed 42 --ops 500
+```
+
+```
+seed=42 ops=500 batches=288 fsyncs=182 replayed=500 live_keys=47 torn_truncated=41 second_replay=501 verified=true
+status: OK
+```
 
 ```
 cargo run --release -p michi-cli --bin michi -- sim --seed 42 --steps 10000 --nodes 3
@@ -43,7 +52,7 @@ cargo run --release -p michi-cli --bin michi -- wal --render
 
 ## Arquitectura actual
 
-Workspace con 7 crates: `michi-core`, `michi-rng`, `michi-traits`, `michi-sim`, `michi-verify` (→ `michi-core`, `michi-rng`), `michi-wal` (sin dependencias) y `michi-cli` (único binario `michi`). Grafo acíclico, cero crates externos; solo dependencias `path` internas.
+Workspace con 8 crates: `michi-core`, `michi-rng`, `michi-wal` (sin dependencias), `michi-traits` (→ `michi-core`), `michi-verify` (→ `michi-core`, `michi-rng`), `michi-sim` (→ `michi-core`, `michi-rng`, `michi-traits`), `michi-storage` (→ `michi-rng`, `michi-wal`) y `michi-cli` (único binario `michi`). Grafo acíclico, cero crates externos; solo dependencias `path` internas.
 
 ## Notas
 
