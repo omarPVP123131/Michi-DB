@@ -1,11 +1,20 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S5**
-- Seed del último fallo: ninguno (72 tests verdes)
-- Siguiente slice: **S6** — SSTables por bloques, bloom filters, índice sparse, flush, merge de niveles y compaction (crate `michi-storage`)
-- Entrada de S6: S5 verde y los comandos de abajo funcionando
+- Último slice cerrado: **S6**
+- Seed del último fallo: ninguno (78 tests verdes)
+- Siguiente slice: **S7** — inyección de fallas por syscall, 10.000 kills y corrupción por checksum (cierre de **Ciclo B / `v0.1`**)
+- Entrada de S7: S6 verde y los comandos de abajo funcionando
 
 ## Comandos de demostración
+
+```
+cargo run --release -p michi-cli --bin michi -- lsm --seed 42 --ops 1200
+```
+
+```
+seed=42 ops=1200 flushes=49 compactions=23 levels=[1, 2, 2] bloom_skips=1264 tombstones_dropped=144 live_keys=139 corruption_caught=true verified=true
+status: OK
+```
 
 ```
 cargo run --release -p michi-cli --bin michi -- storage --seed 42 --ops 500
@@ -35,12 +44,6 @@ cargo run --release -p michi-cli --bin michi -- wal
 ```
 
 Debe imprimir `simd=true`, `raw_syscalls=true` con `fsynced=true`, `readback_matches=true` y `status: OK`.
-
-```
-cargo run --release -p michi-cli --bin michi -- verify --demo
-```
-
-Debe imprimir `verdict: VIOLATION` con un contraejemplo mínimo de 2 eventos y `control: Linearizable { order: [1, 2] }`.
 
 Golden (regenerables con el propio binario):
 

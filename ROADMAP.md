@@ -80,7 +80,7 @@ Actualmente existen 8 crates. Los crates aún no creados se agregan con `members
 
 - **S4** CRC32C/xxHash propios, varint, formato binario versionado con golden files, syscalls crudos para `fsync`/`mmap`, SIMD en el bitpacking. *(cerrado)*
 - **S5** WAL + group commit + skiplist/MemTable + replay tras reinicio. *(cerrado)*
-- **S6** SSTables por bloques, bloom filters, índice sparse, flush, merge de niveles y compaction.
+- **S6** SSTables por bloques, bloom filters, índice sparse, flush, merge de niveles y compaction. *(cerrado)*
 - **S7** Inyección de fallas por syscall, 10.000 kills y corrupción por checksum.
 - *Cierre visible*: `michi bench crash --seed 42` → «0 pérdidas, 0 lecturas corruptas».
 
