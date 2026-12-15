@@ -50,6 +50,7 @@ name = "michi-txn"
 version = "0.1.0"
 dependencies = [
  "michi-rng",
+ "michi-verify",
  "michi-wal",
 ]
 

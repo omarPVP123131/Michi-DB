@@ -1,6 +1,6 @@
 use michi_sim::Sim;
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
-use michi_txn::{selftest_ssi, selftest_txn};
+use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
     check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
     DEFAULT_CASES, HISTORY_OPS,
@@ -203,6 +203,16 @@ fn run_bench(args: &[String]) {
 
 fn run_txn(args: &[String]) {
     let seed = flag(args, "--seed", 42);
+    if args.iter().any(|a| a == "--verify") {
+        let cases = flag(args, "--cases", 120) as usize;
+        let report = verify_isolation_contrast(seed, cases);
+        print!("{}", report.render());
+        println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+        if !report.is_ok() {
+            std::process::exit(1);
+        }
+        return;
+    }
     let txns = flag(args, "--txns", 300) as usize;
     let mut path = std::env::temp_dir();
     if args.iter().any(|a| a == "--ssi") {

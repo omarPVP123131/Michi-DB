@@ -1,10 +1,15 @@
 use std::collections::{BTreeMap, HashSet};
 
 pub mod properties;
+pub mod serializability;
 
 pub use properties::{
     generate_history, render_history, render_verdict, run_properties, Mutant, MutantKind,
     PropertyReport, DEFAULT_CASES, HISTORY_OPS,
+};
+pub use serializability::{
+    check_serializable, check_strict_serializable, CommittedTxn, SerialVerdict, TxnHistory,
+    TxnStep,
 };
 
 pub type OpId = u64;

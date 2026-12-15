@@ -497,6 +497,7 @@ impl Txn {
 
         if self.write_set.is_empty() {
             if self.inner.isolation == IsolationLevel::Serializable && !self.read_only {
+                let mut t_out = false;
                 let mut mark_c_in = Vec::new();
                 for (idx, c) in guard.committed_ssi.iter().enumerate() {
                     if c.commit_ts > self.start_ts && sets_intersect(&self.read_set, &c.write_set) {
@@ -506,11 +507,22 @@ impl Txn {
                             self.status = TxnStatus::Aborted;
                             return Err(TxnError::SerializationFailure);
                         }
+                        t_out = true;
                         mark_c_in.push(idx);
                     }
                 }
                 for idx in mark_c_in {
                     guard.committed_ssi[idx].in_conflict = true;
+                }
+                if !self.read_set.is_empty() {
+                    let ro_commit_ts = self.inner.tso.next();
+                    guard.committed_ssi.push(CommittedSsiMeta {
+                        commit_ts: ro_commit_ts,
+                        read_set: self.read_set.clone(),
+                        write_set: BTreeSet::new(),
+                        in_conflict: false,
+                        out_conflict: t_out,
+                    });
                 }
             }
             guard.stats.committed += 1;
