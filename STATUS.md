@@ -1,11 +1,21 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S6**
-- Seed del último fallo: ninguno (78 tests verdes)
-- Siguiente slice: **S7** — inyección de fallas por syscall, 10.000 kills y corrupción por checksum (cierre de **Ciclo B / `v0.1`**)
-- Entrada de S7: S6 verde y los comandos de abajo funcionando
+- Último slice cerrado: **S7** (**Ciclo B / `v0.1` completo**)
+- Seed del último fallo: ninguno (80 tests verdes)
+- Siguiente slice: **S8** — MVCC + TSO + snapshot isolation (crate nuevo `michi-txn`, inicio de **Ciclo C**)
+- Entrada de S8: S7 verde y los comandos de abajo funcionando
 
 ## Comandos de demostración
+
+```
+cargo run --release -p michi-cli --bin michi -- bench crash --seed 42
+```
+
+```
+seed=42 kills=10000 faults_injected=2965 confirmed_ops=22039 flushes=3680 compactions=1093 corruption_detected=200/200 losses=0 corrupt_reads=0
+verdict: 0 pérdidas, 0 lecturas corruptas
+status: OK
+```
 
 ```
 cargo run --release -p michi-cli --bin michi -- lsm --seed 42 --ops 1200
@@ -59,6 +69,7 @@ Workspace con 8 crates: `michi-core`, `michi-rng`, `michi-wal` (sin dependencias
 
 ## Notas
 
+- **Hito `v0.1` alcanzado** (Ciclo A + Ciclo B cerrados, tag `v0.1.0` listo).
 - El binario todavía enlaza `libc` de forma dinámica. El estático sin libc es **S26**.
 - CI externo permitido solo como oráculo, nunca enlazado.
 - **Drive siempre**: al cerrar cada slice se sube `.git` a `/michi-db/michi-db-git.tar.gz` y la copia anterior se archiva como `michi-db-git-s<N>.tar.gz`.

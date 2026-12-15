@@ -76,12 +76,12 @@ Actualmente existen 8 crates. Los crates aún no creados se agregan con `members
 - **S3** Property runner propio, `michi verify --seed N`, golden de historias y mutation test del checker: romper el modelo a propósito y comprobar que el checker falla. *(cerrado)*
 - *Cierre visible*: `michi verify --seed 42` imprime el reporte de propiedades con `status: OK`; `michi verify --demo` muestra el contraejemplo mínimo.
 
-### Ciclo B · Un nodo que no miente → `v0.1`
+### Ciclo B · Un nodo que no miente → `v0.1` *(cerrado)*
 
 - **S4** CRC32C/xxHash propios, varint, formato binario versionado con golden files, syscalls crudos para `fsync`/`mmap`, SIMD en el bitpacking. *(cerrado)*
 - **S5** WAL + group commit + skiplist/MemTable + replay tras reinicio. *(cerrado)*
 - **S6** SSTables por bloques, bloom filters, índice sparse, flush, merge de niveles y compaction. *(cerrado)*
-- **S7** Inyección de fallas por syscall, 10.000 kills y corrupción por checksum.
+- **S7** Inyección de fallas por syscall, 10.000 kills y corrupción por checksum. *(cerrado)*
 - *Cierre visible*: `michi bench crash --seed 42` → «0 pérdidas, 0 lecturas corruptas».
 
 ### Ciclo C · Transacciones y primera superficie visible
