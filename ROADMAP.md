@@ -34,7 +34,8 @@ michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
 michi-txn           → michi-rng, michi-wal, michi-verify
-michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn   [único binario]
+michi-sql           → michi-txn
+michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql   [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -56,7 +57,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 9 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 10 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -85,12 +86,12 @@ Actualmente existen 9 crates. Los crates aún no creados se agregan con `members
 - **S7** Inyección de fallas por syscall, 10.000 kills y corrupción por checksum. *(cerrado)*
 - *Cierre visible*: `michi bench crash --seed 42` → «0 pérdidas, 0 lecturas corruptas».
 
-### Ciclo C · Transacciones y primera superficie visible
+### Ciclo C · Transacciones y primera superficie visible *(cerrado)*
 
 - **S8** MVCC + TSO + snapshot isolation. *(cerrado)*
 - **S9** SSI + wait-for graph + detección de deadlocks + `AS OF` + GC de versiones. *(cerrado)*
 - **S10** Historias concurrentes aleatorias contra el modelo: el write skew falla con SI y pasa con SSI. *(cerrado)*
-- **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado.
+- **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado. *(cerrado)*
 - *Cierre visible*: `michi shell` con consultas reales sobre el nodo durable.
 
 ### Ciclo D · Consenso y clúster real → `v1.0`
