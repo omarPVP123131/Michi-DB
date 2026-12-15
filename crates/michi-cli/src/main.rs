@@ -1,6 +1,7 @@
 use std::io::{self, BufRead, Write};
 
 use michi_net::selftest_net;
+use michi_raft::selftest_raft;
 use michi_sim::Sim;
 use michi_sql::{highlight_ansi, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
@@ -38,9 +39,10 @@ fn main() {
         "txn" => run_txn(&args),
         "shell" => run_shell(&args),
         "net" => run_net(),
+        "raft" => run_raft(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net | raft [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -358,6 +360,26 @@ fn run_net() {
         }
         Err(error) => {
             eprintln!("net selftest failed: {}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_raft(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let mut path = std::env::temp_dir();
+    path.push(format!("michi-raft-cli-{}.wal", std::process::id()));
+    let bytes = path.to_string_lossy().into_owned();
+    match selftest_raft(seed, bytes.as_bytes()) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(violation) => {
+            eprintln!("raft invariant violation: {:?}", violation);
             std::process::exit(1);
         }
     }

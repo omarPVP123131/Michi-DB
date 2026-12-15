@@ -1,0 +1,813 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use michi_core::{Delivery, NodeId, Tick};
+use michi_rng::Pcg32;
+use michi_traits::{Consensus, ConsensusRole};
+
+use crate::rpc::{LogEntry, RaftRpc};
+use crate::store::{PersistentState, RaftStore, Snapshot};
+
+#[derive(Clone, Copy, Debug)]
+pub struct RaftConfig {
+    pub election_min: Tick,
+    pub election_max: Tick,
+    pub heartbeat_interval: Tick,
+    pub lease_margin: Tick,
+    pub seed: u64,
+}
+
+impl Default for RaftConfig {
+    fn default() -> Self {
+        Self {
+            election_min: 10,
+            election_max: 20,
+            heartbeat_interval: 3,
+            lease_margin: 2,
+            seed: 42,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ReadIndexReq {
+    id: u64,
+    read_index: u64,
+    acks: BTreeSet<NodeId>,
+}
+
+pub struct RaftNode<S: RaftStore> {
+    id: NodeId,
+    peers: Vec<NodeId>,
+    cfg: RaftConfig,
+    rng: Pcg32,
+    store: S,
+    state: PersistentState,
+    role: ConsensusRole,
+    leader_id: Option<NodeId>,
+    commit_index: u64,
+    last_applied: u64,
+    applied: Vec<LogEntry>,
+    election_deadline: Tick,
+    heartbeat_deadline: Tick,
+    votes_received: BTreeSet<NodeId>,
+    next_index: BTreeMap<NodeId, u64>,
+    match_index: BTreeMap<NodeId, u64>,
+    lease_acks: BTreeMap<NodeId, Tick>,
+    lease_until: Tick,
+    pending_reads: Vec<ReadIndexReq>,
+    confirmed_reads: Vec<(u64, u64)>,
+}
+
+impl<S: RaftStore> RaftNode<S> {
+    pub fn new(id: NodeId, peers: Vec<NodeId>, cfg: RaftConfig, store: S) -> Self {
+        let state = store.load();
+        let mut rng = Pcg32::new(cfg.seed ^ id.wrapping_mul(0x9e37_79b9_7f4a_7c15), id + 1);
+        let span = cfg.election_max.saturating_sub(cfg.election_min).max(1);
+        let election_deadline = cfg.election_min + rng.below(span);
+        let snap_idx = state.snapshot.last_included_index;
+
+        Self {
+            id,
+            peers,
+            cfg,
+            rng,
+            store,
+            state,
+            role: ConsensusRole::Follower,
+            leader_id: None,
+            commit_index: snap_idx,
+            last_applied: snap_idx,
+            applied: Vec::new(),
+            election_deadline,
+            heartbeat_deadline: 0,
+            votes_received: BTreeSet::new(),
+            next_index: BTreeMap::new(),
+            match_index: BTreeMap::new(),
+            lease_acks: BTreeMap::new(),
+            lease_until: 0,
+            pending_reads: Vec::new(),
+            confirmed_reads: Vec::new(),
+        }
+    }
+
+    pub fn quorum(&self) -> usize {
+        (self.peers.len() + 1) / 2 + 1
+    }
+
+    pub fn peers(&self) -> &[NodeId] {
+        &self.peers
+    }
+
+    pub fn leader_id(&self) -> Option<NodeId> {
+        self.leader_id
+    }
+
+    pub fn voted_for(&self) -> Option<NodeId> {
+        self.state.voted_for
+    }
+
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.state.snapshot
+    }
+
+    pub fn log_entries(&self) -> &[LogEntry] {
+        &self.state.log
+    }
+
+    pub fn applied_entries(&self) -> &[LogEntry] {
+        &self.applied
+    }
+
+    pub fn last_applied(&self) -> u64 {
+        self.last_applied
+    }
+
+    pub fn last_log_index(&self) -> u64 {
+        self.state
+            .log
+            .last()
+            .map(|e| e.index)
+            .unwrap_or(self.state.snapshot.last_included_index)
+    }
+
+    pub fn last_log_term(&self) -> u64 {
+        self.state
+            .log
+            .last()
+            .map(|e| e.term)
+            .unwrap_or(self.state.snapshot.last_included_term)
+    }
+
+    pub fn term_at(&self, index: u64) -> Option<u64> {
+        if index == 0 {
+            return Some(0);
+        }
+        let base = self.state.snapshot.last_included_index;
+        if index == base {
+            return Some(self.state.snapshot.last_included_term);
+        }
+        if index < base {
+            return None;
+        }
+        let offset = (index - base - 1) as usize;
+        self.state.log.get(offset).map(|e| e.term)
+    }
+
+    pub fn entry_at(&self, index: u64) -> Option<&LogEntry> {
+        let base = self.state.snapshot.last_included_index;
+        if index <= base {
+            return None;
+        }
+        let offset = (index - base - 1) as usize;
+        self.state.log.get(offset)
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn read_lease_valid(&self, now: Tick) -> Option<u64> {
+        if self.role == ConsensusRole::Leader && now < self.lease_until {
+            Some(self.commit_index)
+        } else {
+            None
+        }
+    }
+
+    pub fn request_read_index(&mut self, req_id: u64, now: Tick) -> Option<Vec<Delivery>> {
+        if self.role != ConsensusRole::Leader {
+            return None;
+        }
+        let read_index = self.commit_index;
+        if self.quorum() == 1 {
+            self.confirmed_reads.push((req_id, read_index));
+            return Some(Vec::new());
+        }
+        let mut acks = BTreeSet::new();
+        acks.insert(self.id);
+        self.pending_reads.push(ReadIndexReq {
+            id: req_id,
+            read_index,
+            acks,
+        });
+        Some(self.broadcast_replication(now))
+    }
+
+    pub fn take_confirmed_reads(&mut self) -> Vec<(u64, u64)> {
+        std::mem::take(&mut self.confirmed_reads)
+    }
+
+    pub fn compact_log(&mut self, up_to_index: u64, data: Vec<u8>) -> bool {
+        if up_to_index > self.commit_index
+            || up_to_index <= self.state.snapshot.last_included_index
+        {
+            return false;
+        }
+        let term = match self.term_at(up_to_index) {
+            Some(t) => t,
+            None => return false,
+        };
+        self.state.snapshot = Snapshot {
+            last_included_index: up_to_index,
+            last_included_term: term,
+            data,
+        };
+        self.state.log.retain(|e| e.index > up_to_index);
+        self.persist();
+        true
+    }
+
+    fn persist(&mut self) {
+        let _ = self.store.save(&self.state);
+    }
+
+    fn reset_election_deadline(&mut self, now: Tick) {
+        let span = self
+            .cfg
+            .election_max
+            .saturating_sub(self.cfg.election_min)
+            .max(1);
+        self.election_deadline = now + self.cfg.election_min + self.rng.below(span);
+    }
+
+    fn send_rpc(&self, to: NodeId, rpc: RaftRpc, now: Tick) -> Delivery {
+        Delivery {
+            from: self.id,
+            to,
+            at: now,
+            payload: rpc.encode(),
+        }
+    }
+
+    fn step_down(&mut self, new_term: u64, now: Tick) {
+        self.state.current_term = new_term;
+        self.state.voted_for = None;
+        self.role = ConsensusRole::Follower;
+        self.leader_id = None;
+        self.votes_received.clear();
+        self.pending_reads.clear();
+        self.lease_acks.clear();
+        self.lease_until = 0;
+        self.reset_election_deadline(now);
+        self.persist();
+    }
+
+    fn start_election(&mut self, now: Tick) -> Vec<Delivery> {
+        self.state.current_term += 1;
+        self.role = ConsensusRole::Candidate;
+        self.state.voted_for = Some(self.id);
+        self.leader_id = None;
+        self.votes_received.clear();
+        self.votes_received.insert(self.id);
+        self.reset_election_deadline(now);
+        self.persist();
+
+        if self.votes_received.len() >= self.quorum() {
+            return self.become_leader(now);
+        }
+
+        let rpc = RaftRpc::RequestVote {
+            term: self.state.current_term,
+            candidate_id: self.id,
+            last_log_index: self.last_log_index(),
+            last_log_term: self.last_log_term(),
+        };
+        self.peers
+            .iter()
+            .map(|&p| self.send_rpc(p, rpc.clone(), now))
+            .collect()
+    }
+
+    fn become_leader(&mut self, now: Tick) -> Vec<Delivery> {
+        self.role = ConsensusRole::Leader;
+        self.leader_id = Some(self.id);
+        self.next_index.clear();
+        self.match_index.clear();
+        self.lease_acks.clear();
+        self.pending_reads.clear();
+        let next = self.last_log_index() + 1;
+        for &peer in &self.peers {
+            self.next_index.insert(peer, next);
+            self.match_index.insert(peer, 0);
+        }
+        self.match_index.insert(self.id, self.last_log_index());
+        self.lease_acks.insert(self.id, now);
+        self.lease_until = 0;
+        if self.quorum() == 1 {
+            let dur = self.cfg.election_min.saturating_sub(self.cfg.lease_margin);
+            self.lease_until = now + dur;
+        }
+        self.heartbeat_deadline = now + self.cfg.heartbeat_interval;
+        self.broadcast_replication(now)
+    }
+
+    fn broadcast_replication(&mut self, now: Tick) -> Vec<Delivery> {
+        self.heartbeat_deadline = now + self.cfg.heartbeat_interval;
+        self.lease_acks.insert(self.id, now);
+        let mut out = Vec::with_capacity(self.peers.len());
+        let snap_idx = self.state.snapshot.last_included_index;
+        for &peer in &self.peers {
+            let next = *self.next_index.get(&peer).unwrap_or(&1);
+            if next <= snap_idx && snap_idx > 0 {
+                let rpc = RaftRpc::InstallSnapshot {
+                    term: self.state.current_term,
+                    leader_id: self.id,
+                    last_included_index: snap_idx,
+                    last_included_term: self.state.snapshot.last_included_term,
+                    data: self.state.snapshot.data.clone(),
+                };
+                out.push(self.send_rpc(peer, rpc, now));
+            } else {
+                let prev_index = next.saturating_sub(1);
+                let prev_term = self.term_at(prev_index).unwrap_or(0);
+                let entries: Vec<LogEntry> = self
+                    .state
+                    .log
+                    .iter()
+                    .filter(|e| e.index >= next)
+                    .cloned()
+                    .collect();
+                let rpc = RaftRpc::AppendEntries {
+                    term: self.state.current_term,
+                    leader_id: self.id,
+                    prev_log_index: prev_index,
+                    prev_log_term: prev_term,
+                    leader_commit: self.commit_index,
+                    entries,
+                };
+                out.push(self.send_rpc(peer, rpc, now));
+            }
+        }
+        out
+    }
+
+    fn apply_committed(&mut self) {
+        let base = self.state.snapshot.last_included_index;
+        if self.last_applied < base {
+            self.last_applied = base;
+        }
+        while self.last_applied < self.commit_index {
+            let next_idx = self.last_applied + 1;
+            if let Some(entry) = self.entry_at(next_idx).cloned() {
+                self.applied.push(entry);
+            }
+            self.last_applied = next_idx;
+        }
+    }
+
+    fn advance_leader_commit(&mut self) {
+        let last = self.last_log_index();
+        let quorum = self.quorum();
+        for n in ((self.commit_index + 1)..=last).rev() {
+            if self.term_at(n) != Some(self.state.current_term) {
+                continue;
+            }
+            let replicated = self
+                .match_index
+                .values()
+                .filter(|&&m| m >= n)
+                .count();
+            if replicated >= quorum {
+                self.commit_index = n;
+                self.apply_committed();
+                break;
+            }
+        }
+    }
+
+    fn refresh_lease_and_reads(&mut self, from: NodeId, now: Tick) {
+        self.lease_acks.insert(self.id, now);
+        self.lease_acks.insert(from, now);
+        let quorum = self.quorum();
+        let mut ticks: Vec<Tick> = self.lease_acks.values().copied().collect();
+        ticks.sort_unstable_by(|a, b| b.cmp(a));
+        if ticks.len() >= quorum {
+            let quorum_tick = ticks[quorum - 1];
+            let dur = self.cfg.election_min.saturating_sub(self.cfg.lease_margin);
+            let candidate_until = quorum_tick.saturating_add(dur);
+            if candidate_until > self.lease_until {
+                self.lease_until = candidate_until;
+            }
+        }
+
+        let mut remaining = Vec::new();
+        for mut req in self.pending_reads.drain(..) {
+            req.acks.insert(from);
+            if req.acks.len() >= quorum && self.last_applied >= req.read_index {
+                self.confirmed_reads.push((req.id, req.read_index));
+            } else {
+                remaining.push(req);
+            }
+        }
+        self.pending_reads = remaining;
+    }
+
+    fn handle_request_vote(
+        &mut self,
+        from: NodeId,
+        term: u64,
+        candidate_id: NodeId,
+        last_log_index: u64,
+        last_log_term: u64,
+        now: Tick,
+    ) -> Vec<Delivery> {
+        if term < self.state.current_term {
+            return vec![self.send_rpc(
+                from,
+                RaftRpc::RequestVoteResp {
+                    term: self.state.current_term,
+                    vote_granted: false,
+                },
+                now,
+            )];
+        }
+        let local_pair = (self.last_log_term(), self.last_log_index());
+        let cand_pair = (last_log_term, last_log_index);
+        let can_vote =
+            self.state.voted_for.is_none() || self.state.voted_for == Some(candidate_id);
+        let grant = can_vote && cand_pair >= local_pair;
+        if grant {
+            self.state.voted_for = Some(candidate_id);
+            self.reset_election_deadline(now);
+            self.persist();
+        }
+        vec![self.send_rpc(
+            from,
+            RaftRpc::RequestVoteResp {
+                term: self.state.current_term,
+                vote_granted: grant,
+            },
+            now,
+        )]
+    }
+
+    fn handle_append_entries(
+        &mut self,
+        from: NodeId,
+        term: u64,
+        leader_id: NodeId,
+        prev_log_index: u64,
+        prev_log_term: u64,
+        leader_commit: u64,
+        entries: Vec<LogEntry>,
+        now: Tick,
+    ) -> Vec<Delivery> {
+        if term < self.state.current_term {
+            return vec![self.send_rpc(
+                from,
+                RaftRpc::AppendEntriesResp {
+                    term: self.state.current_term,
+                    success: false,
+                    match_index: 0,
+                    conflict_index: 0,
+                },
+                now,
+            )];
+        }
+
+        self.role = ConsensusRole::Follower;
+        self.leader_id = Some(leader_id);
+        self.reset_election_deadline(now);
+
+        let snap_idx = self.state.snapshot.last_included_index;
+        if prev_log_index < snap_idx {
+            let trimmed: Vec<LogEntry> = entries
+                .into_iter()
+                .filter(|e| e.index > snap_idx)
+                .collect();
+            if trimmed.is_empty() {
+                return vec![self.send_rpc(
+                    from,
+                    RaftRpc::AppendEntriesResp {
+                        term: self.state.current_term,
+                        success: true,
+                        match_index: snap_idx,
+                        conflict_index: 0,
+                    },
+                    now,
+                )];
+            }
+            if trimmed[0].index != snap_idx + 1 {
+                return vec![self.send_rpc(
+                    from,
+                    RaftRpc::AppendEntriesResp {
+                        term: self.state.current_term,
+                        success: false,
+                        match_index: 0,
+                        conflict_index: snap_idx + 1,
+                    },
+                    now,
+                )];
+            }
+            let mut changed = false;
+            let mut matched = snap_idx;
+            for e in trimmed {
+                matched = e.index;
+                if self.term_at(e.index) != Some(e.term) {
+                    self.state.log.retain(|x| x.index < e.index);
+                    self.state.log.push(e);
+                    changed = true;
+                }
+            }
+            if changed {
+                self.persist();
+            }
+            if leader_commit > self.commit_index {
+                self.commit_index = leader_commit.min(matched);
+                self.apply_committed();
+            }
+            return vec![self.send_rpc(
+                from,
+                RaftRpc::AppendEntriesResp {
+                    term: self.state.current_term,
+                    success: true,
+                    match_index: matched,
+                    conflict_index: 0,
+                },
+                now,
+            )];
+        }
+
+        if self.term_at(prev_log_index) != Some(prev_log_term) {
+            let conflict_index = if prev_log_index > self.last_log_index() {
+                self.last_log_index() + 1
+            } else {
+                let bad_term = self.term_at(prev_log_index).unwrap_or(0);
+                let mut first = prev_log_index;
+                while first > snap_idx + 1 && self.term_at(first - 1) == Some(bad_term) {
+                    first -= 1;
+                }
+                first
+            };
+            return vec![self.send_rpc(
+                from,
+                RaftRpc::AppendEntriesResp {
+                    term: self.state.current_term,
+                    success: false,
+                    match_index: 0,
+                    conflict_index,
+                },
+                now,
+            )];
+        }
+
+        let matched = prev_log_index + entries.len() as u64;
+        let mut changed = false;
+        for entry in entries {
+            match self.term_at(entry.index) {
+                Some(existing_term) if existing_term == entry.term => {}
+                Some(_) => {
+                    self.state.log.retain(|e| e.index < entry.index);
+                    self.state.log.push(entry);
+                    changed = true;
+                }
+                None => {
+                    self.state.log.push(entry);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.persist();
+        }
+
+        if leader_commit > self.commit_index {
+            self.commit_index = leader_commit.min(matched);
+            self.apply_committed();
+        }
+
+        vec![self.send_rpc(
+            from,
+            RaftRpc::AppendEntriesResp {
+                term: self.state.current_term,
+                success: true,
+                match_index: matched,
+                conflict_index: 0,
+            },
+            now,
+        )]
+    }
+
+    fn handle_install_snapshot(
+        &mut self,
+        from: NodeId,
+        term: u64,
+        leader_id: NodeId,
+        last_included_index: u64,
+        last_included_term: u64,
+        data: Vec<u8>,
+        now: Tick,
+    ) -> Vec<Delivery> {
+        if term < self.state.current_term {
+            return vec![self.send_rpc(
+                from,
+                RaftRpc::InstallSnapshotResp {
+                    term: self.state.current_term,
+                    last_included_index: self.state.snapshot.last_included_index,
+                },
+                now,
+            )];
+        }
+        self.role = ConsensusRole::Follower;
+        self.leader_id = Some(leader_id);
+        self.reset_election_deadline(now);
+
+        if last_included_index > self.state.snapshot.last_included_index {
+            if self.term_at(last_included_index) == Some(last_included_term) {
+                self.state.log.retain(|e| e.index > last_included_index);
+            } else {
+                self.state.log.clear();
+            }
+            self.state.snapshot = Snapshot {
+                last_included_index,
+                last_included_term,
+                data,
+            };
+            if self.commit_index < last_included_index {
+                self.commit_index = last_included_index;
+            }
+            if self.last_applied < last_included_index {
+                self.last_applied = last_included_index;
+            }
+            self.persist();
+        }
+
+        vec![self.send_rpc(
+            from,
+            RaftRpc::InstallSnapshotResp {
+                term: self.state.current_term,
+                last_included_index: self.state.snapshot.last_included_index,
+            },
+            now,
+        )]
+    }
+}
+
+impl<S: RaftStore> Consensus for RaftNode<S> {
+    fn node_id(&self) -> NodeId {
+        self.id
+    }
+
+    fn role(&self) -> ConsensusRole {
+        self.role
+    }
+
+    fn term(&self) -> u64 {
+        self.state.current_term
+    }
+
+    fn commit_index(&self) -> u64 {
+        self.commit_index
+    }
+
+    fn tick(&mut self, now: Tick) -> Vec<Delivery> {
+        match self.role {
+            ConsensusRole::Leader => {
+                if now >= self.heartbeat_deadline {
+                    self.broadcast_replication(now)
+                } else {
+                    Vec::new()
+                }
+            }
+            ConsensusRole::Follower | ConsensusRole::Candidate => {
+                if now >= self.election_deadline {
+                    self.start_election(now)
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+    }
+
+    fn receive(&mut self, msg: Delivery, now: Tick) -> Vec<Delivery> {
+        let rpc = match RaftRpc::decode(&msg.payload) {
+            Some(r) => r,
+            None => return Vec::new(),
+        };
+        if rpc.term() > self.state.current_term {
+            self.step_down(rpc.term(), now);
+        }
+
+        match rpc {
+            RaftRpc::RequestVote {
+                term,
+                candidate_id,
+                last_log_index,
+                last_log_term,
+            } => self.handle_request_vote(
+                msg.from,
+                term,
+                candidate_id,
+                last_log_index,
+                last_log_term,
+                now,
+            ),
+            RaftRpc::RequestVoteResp { term, vote_granted } => {
+                if self.role == ConsensusRole::Candidate
+                    && term == self.state.current_term
+                    && vote_granted
+                {
+                    self.votes_received.insert(msg.from);
+                    if self.votes_received.len() >= self.quorum() {
+                        return self.become_leader(now);
+                    }
+                }
+                Vec::new()
+            }
+            RaftRpc::AppendEntries {
+                term,
+                leader_id,
+                prev_log_index,
+                prev_log_term,
+                leader_commit,
+                entries,
+            } => self.handle_append_entries(
+                msg.from,
+                term,
+                leader_id,
+                prev_log_index,
+                prev_log_term,
+                leader_commit,
+                entries,
+                now,
+            ),
+            RaftRpc::AppendEntriesResp {
+                term,
+                success,
+                match_index,
+                conflict_index,
+            } => {
+                if self.role != ConsensusRole::Leader || term != self.state.current_term {
+                    return Vec::new();
+                }
+                self.refresh_lease_and_reads(msg.from, now);
+                if success {
+                    let prev_m = *self.match_index.get(&msg.from).unwrap_or(&0);
+                    let new_m = prev_m.max(match_index);
+                    self.match_index.insert(msg.from, new_m);
+                    self.next_index.insert(msg.from, new_m + 1);
+                    self.advance_leader_commit();
+                } else {
+                    let cur_next = *self.next_index.get(&msg.from).unwrap_or(&1);
+                    let next = if conflict_index > 0 {
+                        conflict_index.min(cur_next.saturating_sub(1).max(1))
+                    } else {
+                        cur_next.saturating_sub(1).max(1)
+                    };
+                    self.next_index.insert(msg.from, next.max(1));
+                }
+                Vec::new()
+            }
+            RaftRpc::InstallSnapshot {
+                term,
+                leader_id,
+                last_included_index,
+                last_included_term,
+                data,
+            } => self.handle_install_snapshot(
+                msg.from,
+                term,
+                leader_id,
+                last_included_index,
+                last_included_term,
+                data,
+                now,
+            ),
+            RaftRpc::InstallSnapshotResp {
+                term,
+                last_included_index,
+            } => {
+                if self.role == ConsensusRole::Leader && term == self.state.current_term {
+                    self.refresh_lease_and_reads(msg.from, now);
+                    let prev_m = *self.match_index.get(&msg.from).unwrap_or(&0);
+                    let new_m = prev_m.max(last_included_index);
+                    self.match_index.insert(msg.from, new_m);
+                    self.next_index.insert(msg.from, new_m + 1);
+                    self.advance_leader_commit();
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    fn propose(&mut self, payload: Vec<u8>) -> Option<u64> {
+        if self.role != ConsensusRole::Leader {
+            return None;
+        }
+        let index = self.last_log_index() + 1;
+        let term = self.state.current_term;
+        self.state.log.push(LogEntry {
+            index,
+            term,
+            command: payload,
+        });
+        self.persist();
+        self.match_index.insert(self.id, index);
+        self.heartbeat_deadline = 0;
+        if self.quorum() == 1 {
+            self.commit_index = index;
+            self.apply_committed();
+        }
+        Some(index)
+    }
+}

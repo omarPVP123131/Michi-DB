@@ -1,0 +1,11 @@
+[package]
+name = "michi-raft"
+version = "0.1.0"
+edition = "2021"
+description = "Event-driven Raft consensus engine with WAL persistence, snapshots, ReadIndex/leases and safety invariants for michi-db"
+
+[dependencies]
+michi-core = { path = "../michi-core" }
+michi-rng = { path = "../michi-rng" }
+michi-traits = { path = "../michi-traits" }
+michi-wal = { path = "../michi-wal" }
