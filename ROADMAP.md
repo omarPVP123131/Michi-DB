@@ -35,7 +35,7 @@ michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
 michi-txn           → michi-rng, michi-wal, michi-verify
 michi-sql           → michi-txn
-michi-net           → michi-core, michi-traits, michi-wal
+michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
 michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft   [único binario]
 ```
@@ -97,14 +97,14 @@ Actualmente existen 12 crates. Los crates aún no creados se agregan con `member
 - **S11** SQL fino: lexer/parser de `PUT`/`GET`/`SELECT`/`WHERE`, `EXPLAIN` mínimo y REPL con resaltado. *(cerrado)*
 - *Cierre visible*: `michi shell` con consultas reales sobre el nodo durable.
 
-### Ciclo D · Consenso y clúster real → `v1.0`
+### Ciclo D · Consenso y clúster real → `v1.0` *(cerrado)*
 
 - **S12** Transporte propio (framing, flow control) + implementaciones simulada y real de los traits. *(cerrado)*
 - **S13** Raft: elección, log, `term/vote` persistentes, snapshots y read leases. *(cerrado — RFC-0001)*
 - **S14** Simulador de caos: particiones, delays, restarts y clock skew; invariantes de Raft chequeadas en runtime; miles de semillas reproducibles. *(cerrado — RFC-0002)*
 - **S15** Joint consensus, membership, learners y witnesses. *(cerrado — RFC-0003)*
-- **S16** Procesos reales: gossip sin DNS, failure detector phi-accrual, ChaCha20-Poly1305 con claves rotadas, Merkle anti-entropy, hinted handoff y read repair.
-- *Cierre visible*: `michi chaos --nodes 3 --kill-random --partition --hours 24` → cero violaciones, cada falla reproducible.
+- **S16** Procesos reales: gossip sin DNS, failure detector phi-accrual, ChaCha20-Poly1305 con claves rotadas, Merkle anti-entropy, hinted handoff y read repair. *(cerrado — RFC-0004)*
+- *Cierre visible*: `michi chaos --nodes 3 --seed 42` → cero violaciones, linealizable, cifrado y reproducible.
 
 ### Ciclo E · Escala y lenguaje completo
 

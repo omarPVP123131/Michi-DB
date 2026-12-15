@@ -1,6 +1,6 @@
 # RFC-0004: Clúster Real, Gossip, Phi-Accrual, ChaCha20-Poly1305 y Anti-Entropy (`v1.0`) — S16
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S16 (Cierre de **Ciclo D → `v1.0`**)
 - **Crate(s)**: `michi-net`, `michi-cli` (reusando `michi-core`, `michi-rng`, `michi-traits`, `michi-wal`, `michi-raft`, `michi-verify`)
 - **Autor**: Omar Palomares
