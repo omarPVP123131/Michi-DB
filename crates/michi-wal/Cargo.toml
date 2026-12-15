@@ -1,0 +1,5 @@
+[package]
+name = "michi-wal"
+version = "0.1.0"
+edition = "2021"
+description = "Checksums, varint, versioned binary format, SIMD bitpacking and raw Linux syscalls for michi-db"

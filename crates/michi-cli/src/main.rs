@@ -3,6 +3,7 @@ use michi_verify::{
     check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
     DEFAULT_CASES, HISTORY_OPS,
 };
+use michi_wal::{render_golden, selftest, simd_available};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -24,9 +25,10 @@ fn main() {
             );
         }
         "verify" => run_verify(&args),
+        "wal" => run_wal(&args),
         _ => {
             eprintln!(
-                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo]"
+                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo] | michi wal [--render]"
             );
             std::process::exit(2);
         }
@@ -96,6 +98,30 @@ fn demo_history() -> Vec<Event> {
         Event::invoke(3, Op::Get(b"k".to_vec())),
         Event::respond(3, Reply::Get(Some(b"never-written".to_vec()))),
     ]
+}
+
+fn run_wal(args: &[String]) {
+    if args.iter().any(|a| a == "--render") {
+        print!("{}", render_golden());
+        return;
+    }
+    println!("simd={}", simd_available());
+    let mut path = std::env::temp_dir();
+    path.push(format!("michi-wal-selftest-{}.bin", std::process::id()));
+    let bytes = path.to_string_lossy().into_owned();
+    match selftest(bytes.as_bytes()) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
 }
 
 fn flag(args: &[String], name: &str, default: u64) -> u64 {
