@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "michi-sim",
  "michi-storage",
+ "michi-txn",
  "michi-verify",
  "michi-wal",
 ]
@@ -42,6 +43,14 @@ name = "michi-traits"
 version = "0.1.0"
 dependencies = [
  "michi-core",
+]
+
+[[package]]
+name = "michi-txn"
+version = "0.1.0"
+dependencies = [
+ "michi-rng",
+ "michi-wal",
 ]
 
 [[package]]

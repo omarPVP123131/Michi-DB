@@ -1,0 +1,9 @@
+[package]
+name = "michi-txn"
+version = "0.1.0"
+edition = "2021"
+description = "MVCC store, Timestamp Oracle and Snapshot Isolation transaction manager for michi-db"
+
+[dependencies]
+michi-rng = { path = "../michi-rng" }
+michi-wal = { path = "../michi-wal" }
