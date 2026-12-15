@@ -1,5 +1,5 @@
 use michi_sim::Sim;
-use michi_storage::selftest_replay;
+use michi_storage::{selftest_lsm, selftest_replay};
 use michi_verify::{
     check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
     DEFAULT_CASES, HISTORY_OPS,
@@ -28,9 +28,10 @@ fn main() {
         "verify" => run_verify(&args),
         "wal" => run_wal(&args),
         "storage" => run_storage(&args),
+        "lsm" => run_lsm(&args),
         _ => {
             eprintln!(
-                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo] | michi wal [--render] | michi storage [--seed <u64>] [--ops <u64>]"
+                "usage: michi sim --seed <u64> --steps <u64> --nodes <u64> | michi verify [--seed <u64>] [--cases <u64>] [--render|--report|--demo] | michi wal [--render] | michi storage [--seed <u64>] [--ops <u64>] | michi lsm [--seed <u64>] [--ops <u64>]"
             );
             std::process::exit(2);
         }
@@ -142,6 +143,26 @@ fn run_storage(args: &[String]) {
         }
         Err(error) => {
             eprintln!("storage selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_lsm(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let ops = flag(args, "--ops", 1200) as usize;
+    let mut dir = std::env::temp_dir();
+    dir.push(format!("michi-lsm-selftest-{}", std::process::id()));
+    match selftest_lsm(&dir, seed, ops) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("lsm selftest failed: {:?}", error);
             std::process::exit(1);
         }
     }

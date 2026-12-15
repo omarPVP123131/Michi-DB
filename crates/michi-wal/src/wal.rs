@@ -349,6 +349,20 @@ impl Wal {
         self.next_lsn
     }
 
+    pub fn ensure_min_next_lsn(&mut self, min_next: u64) {
+        if self.next_lsn < min_next {
+            self.next_lsn = min_next;
+        }
+    }
+
+    pub fn reset(&mut self) -> Result<(), WalError> {
+        self.file.truncate(0).map_err(WalError::Sys)?;
+        self.file.fsync().map_err(WalError::Sys)?;
+        self.offset = 0;
+        self.stats.fsyncs += 1;
+        Ok(())
+    }
+
     pub fn offset(&self) -> u64 {
         self.offset
     }
