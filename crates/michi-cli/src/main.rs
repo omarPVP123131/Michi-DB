@@ -5,7 +5,9 @@ use std::io::{self, BufRead, Write};
 use michi_codegen::selftest_jit;
 use michi_net::selftest_net;
 use michi_nostd::run_workload_trace as nostd_run_workload_trace;
-use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
+use michi_raft::{
+    run_chaos_suite, selftest_epaxos, selftest_membership, selftest_raft, ChaosConfig,
+};
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
 use michi_sql::{
@@ -59,9 +61,10 @@ fn main() {
         "doctor" => run_doctor(&args),
         "ui" => run_ui(&args),
         "nostd" => run_nostd(&args),
+        "epaxos" => run_epaxos(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -923,6 +926,23 @@ fn run_nostd(args: &[String]) {
     println!("status: {}", if ok { "OK" } else { "FAIL" });
     if !ok {
         std::process::exit(1);
+    }
+}
+
+fn run_epaxos(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    match selftest_epaxos(seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("epaxos selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
     }
 }
 
