@@ -1,6 +1,6 @@
 # RFC-0013: Model Checker con POR, Spec TLA+-like, Fuzzer Propio, Replay de Bugs, `doctor`, `ui`, Métricas y Tracing (`michi-verify`, `michi-cli`) — S25
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S25 (Ciclo F · Motores y verificación)
 - **Crate(s)**: `michi-verify`, `michi-cli`
 - **Autor**: omarPVP123131

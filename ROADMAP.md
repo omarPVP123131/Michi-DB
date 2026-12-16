@@ -122,7 +122,7 @@ Actualmente existen 14 crates. Los crates aún no creados se agregan con `member
 - **S22** Codegen x86-64 propio (instruction selection + register allocation) verificado contra el intérprete en 100k expresiones. *(cerrado — RFC-0010)*
 - **S23** Motor columnar + Elias-Fano/LZ4-like/dictionary + índices invertido/R-tree/HNSW → HTAP. *(cerrado — RFC-0011)*
 - **S24** Cifrado en reposo, deduplicación, snapshots incrementales, PITR, scrub continuo y cadenas tamper-evident. *(cerrado — RFC-0012)*
-- **S25** Model checker con reducción de orden parcial, spec TLA+-like ejecutable, fuzzer propio, replay de bugs, `doctor`, `ui`, métricas y tracing distribuido.
+- **S25** Model checker con reducción de orden parcial, spec TLA+-like ejecutable, fuzzer propio, replay de bugs, `doctor`, `ui`, métricas y tracing distribuido. *(cerrado — RFC-0013)*
 - **S26** Modo núcleo: `#![no_std]`, allocator propio, syscalls crudos y binario estático sin libc, con **el mismo `put` de S2** verificado por **el mismo checker**.
 - *Cierre visible*: `ldd` → «not a dynamic executable».
 

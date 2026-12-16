@@ -25,6 +25,8 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi jit` | Compilador JIT x86-64 propio (W^X) + verificación diferencial de 100k expresiones | `--seed <u64>` `--exprs <u64>` |
 | `michi htap` | Motor columnar HTAP (Elias-Fano, LZ4-like, Dictionary+RLE) + índices BM25, R-tree 2D y HNSW | `--seed <u64>` |
 | `michi security` | Cifrado en reposo (KEK/DEK), CDC SHA-256, snapshots incrementales, PITR, scrub y tamper-evident chain | `--seed <u64>` |
+| `michi doctor` | Diagnóstico integral: syscalls, SSE2, JIT, model checker POR (spec TLA+-like) y fuzzer + bug replay | `--seed <u64>` |
+| `michi ui` | Tablero ANSI de observabilidad (contadores, gauges, percentiles `p50`/`p95`/`p99` y árbol de trazas) | `--snapshot` `--seed <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 
