@@ -1,0 +1,12 @@
+[package]
+name = "michi-embed"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Embedded C-ABI static library wrapping the durable LSM storage engine of michi-db"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+michi-storage = { path = "../michi-storage" }

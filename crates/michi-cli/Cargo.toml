@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 michi-codegen = { path = "../michi-codegen" }
 michi-core = { path = "../michi-core" }
+michi-embed = { path = "../michi-embed" }
 michi-net = { path = "../michi-net" }
 michi-nostd = { path = "../michi-nostd" }
 michi-raft = { path = "../michi-raft" }

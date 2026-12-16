@@ -63,9 +63,10 @@ fn main() {
         "nostd" => run_nostd(&args),
         "epaxos" => run_epaxos(&args),
         "rmi" => run_rmi(&args),
+        "embed" => run_embed(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -961,6 +962,76 @@ fn run_rmi(args: &[String]) {
             eprintln!("rmi selftest failed: {:?}", error);
             std::process::exit(1);
         }
+    }
+}
+
+fn run_embed(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let abi = michi_embed::michi_abi_version();
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let spec_path = root.join("docs/disk-format-spec.md");
+    let spec_text = std::fs::read_to_string(&spec_path).unwrap_or_default();
+    let spec_formats = ["MCHI", "MSST", "MMAN", "MNET", "MENC"]
+        .iter()
+        .filter(|&&m| spec_text.contains(m))
+        .count();
+
+    let target_dir = std::env::var("CARGO_TARGET_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| root.join("target"));
+    let mut lib_a = target_dir.join("release/libmichi_embed.a");
+    if !lib_a.exists() {
+        let _ = std::process::Command::new("cargo")
+            .args(["build", "--release", "-p", "michi-embed", "--quiet"])
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .status();
+        lib_a = target_dir.join("release/libmichi_embed.a");
+    }
+
+    let c_bin = std::env::temp_dir().join(format!("michi-c-client-{}", std::process::id()));
+    let c_db = std::env::temp_dir().join(format!("michi-c-client-db-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&c_db);
+
+    let inc_dir = root.join("include");
+    let c_src = root.join("examples/c_client.c");
+    let compiled = lib_a.exists()
+        && std::process::Command::new("gcc")
+            .args(["-O2", "-Wall", "-Wextra", "-I"])
+            .arg(&inc_dir)
+            .arg(&c_src)
+            .arg(&lib_a)
+            .args(["-lpthread", "-ldl", "-lm", "-o"])
+            .arg(&c_bin)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+
+    let passed = if compiled {
+        std::process::Command::new(&c_bin)
+            .arg(&c_db)
+            .output()
+            .map(|out| {
+                out.status.success()
+                    && String::from_utf8_lossy(&out.stdout)
+                        .contains("c_client=ok abi=1 persisted=true")
+            })
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    let _ = std::fs::remove_file(&c_bin);
+    let _ = std::fs::remove_dir_all(&c_db);
+
+    let ok = abi == 1 && compiled && passed && spec_formats == 5;
+    println!(
+        "seed={} abi={} c_client_compiled={} c_client_passed={} spec_formats={}",
+        seed, abi, compiled, passed, spec_formats
+    );
+    println!("status: {}", if ok { "OK" } else { "FAIL" });
+    if !ok {
+        std::process::exit(1);
     }
 }
 

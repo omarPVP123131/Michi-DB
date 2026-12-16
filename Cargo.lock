@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "michi-codegen",
  "michi-core",
+ "michi-embed",
  "michi-net",
  "michi-nostd",
  "michi-raft",
@@ -32,6 +33,13 @@ dependencies = [
 [[package]]
 name = "michi-core"
 version = "0.1.0"
+
+[[package]]
+name = "michi-embed"
+version = "0.1.0"
+dependencies = [
+ "michi-storage",
+]
 
 [[package]]
 name = "michi-net"
