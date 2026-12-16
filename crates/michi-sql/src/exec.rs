@@ -182,6 +182,10 @@ impl Session {
         Ok(Self { mgr, active: None })
     }
 
+    pub fn from_manager(mgr: TxnManager) -> Self {
+        Self { mgr, active: None }
+    }
+
     pub fn in_txn(&self) -> bool {
         self.active.is_some()
     }

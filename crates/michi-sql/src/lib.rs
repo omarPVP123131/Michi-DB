@@ -7,6 +7,7 @@ pub mod parser;
 pub mod pgwire;
 pub mod plan;
 pub mod rel;
+pub mod server;
 pub mod types;
 pub mod vec_exec;
 
@@ -22,6 +23,10 @@ pub use parser::{parse_script, CmpOp, Column, Expr, Field, ParseError, Stmt};
 pub use pgwire::{selftest_pgwire, serve_pgwire_session, PgQueryResult, PgWireClient};
 pub use plan::{build_plan, Plan, TxnAction};
 pub use rel::{selftest_full_sql, FullSqlSelftestReport, RelDb, RelError, RelResult};
+pub use server::{
+    http_get, selftest_serve, start_server, PgAuthClient, ServeSelftestReport, ServerConfig,
+    ServerHandle, ServerMetrics,
+};
 pub use types::{Decimal, SqlType, SqlValue};
 pub use vec_exec::{
     run_vectorized_filter_sum, ColumnBatch, ColumnVector, ExplainTrace, TraceNode,

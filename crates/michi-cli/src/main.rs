@@ -11,7 +11,8 @@ use michi_raft::{
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
 use michi_sql::{
-    highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_sql, selftest_sql_bench, Session,
+    highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_serve, selftest_sql,
+    selftest_sql_bench, start_server, ServerConfig, Session,
 };
 use michi_storage::{
     run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, selftest_rmi, selftest_security,
@@ -64,9 +65,10 @@ fn main() {
         "epaxos" => run_epaxos(&args),
         "rmi" => run_rmi(&args),
         "embed" => run_embed(&args),
+        "serve" => run_serve(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>] | serve [--selftest] [--db <path>] [--listen <addr>] [--http <addr>] [--password <pw>]"
             );
             std::process::exit(2);
         }
@@ -1032,6 +1034,49 @@ fn run_embed(args: &[String]) {
     println!("status: {}", if ok { "OK" } else { "FAIL" });
     if !ok {
         std::process::exit(1);
+    }
+}
+
+fn run_serve(args: &[String]) {
+    if args.iter().any(|a| a == "--selftest") {
+        let seed = flag(args, "--seed", 42);
+        match selftest_serve(seed) {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("serve selftest failed: {}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    let cfg = ServerConfig {
+        pg_addr: flag_str(args, "--listen").unwrap_or_else(|| "127.0.0.1:5432".to_string()),
+        http_addr: flag_str(args, "--http").unwrap_or_else(|| "127.0.0.1:9090".to_string()),
+        db_path: flag_str(args, "--db"),
+        password: flag_str(args, "--password"),
+    };
+    match start_server(cfg) {
+        Ok(handle) => {
+            println!(
+                "michi serve listening pg={} http={}",
+                handle.pg_addr(),
+                handle.http_addr()
+            );
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
+        }
+        Err(error) => {
+            eprintln!("failed to start michi serve: {}", error);
+            std::process::exit(1);
+        }
     }
 }
 
