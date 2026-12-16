@@ -127,10 +127,16 @@ Actualmente existen 15 crates (roadmap S1–S26 completo). Jamás se añade una 
 - **S26** Modo núcleo: `#![no_std]`, allocator propio, syscalls crudos y binario estático sin libc, con **el mismo `put` de S2** verificado por **el mismo checker**. *(cerrado — RFC-0014)*
 - *Cierre visible*: `michi nostd --seed 42` y `ldd /tmp/michi-nostd-build/michi-nostd-static` → «not a dynamic executable» (25 KB).
 
-### Ciclo G · Lo inagotable
+### Ciclo G · Lo inagotable y camino a producción (S27–S32)
 
-EPaxos, geo-replicación libre de conflictos, índices aprendidos, almacenamiento desagregado, modo embebido, drivers sobre el wire protocol, especificación pública del formato de disco, benchmarks externos y write-up. Sin slices: se abre cuando F se cierra.
+- **S27** **EPaxos (consenso 1-RTT sin líder)**: instancias por réplica, grafo de dependencias `(deps, seq)`, *fast-path* 1-RTT sin líder, *slow-path* ante conflictos y ejecución por SCC (Tarjan) verificada con `michi-verify`. *(cerrado — RFC-0015)*
+- **S28** **Índices aprendidos (RMI)**: Recursive Model Index de 2 niveles con cotas exactas `[min_err, max_err]` sobre SSTables ordenadas, comparado en latencia y comparaciones contra búsqueda binaria e índice *sparse*. *(RFC-0016 propuesto)*
+- **S29** **Modo embebido C-ABI + Spec pública de formatos en disco**: biblioteca embebida con `include/michi.h` verificada con cliente real compilado en C (`gcc`) + especificación formal `docs/disk-format-spec.md` (`MCHI`, `MSST`, `MMAN`, `MNET`, `MENC`) con vectores de bytes.
+- **S30** **Servidor unificado persistente (`michi serve`)**: daemon TCP multi-cliente sobre Postgres v3 wire protocol conectado de punta a punta a SQL persistente sobre LSM/WAL + MVCC/SSI, transacciones `BEGIN/COMMIT/ROLLBACK` en wire, autenticación y endpoints HTTP `/health` + `/metrics`.
+- **S31** **Almacenamiento desagregado y drivers**: separación compute/page-server sobre `MNET` + driver cliente ligero con *prepared statements* y *pooling*.
+- **S32** **Soak & Chaos operativo + `v2.0.0`**: tráfico SQL/pgwire concurrente multi-proceso con kills, particiones, corrupción de disco, *rolling upgrades* y cierre de release `v2.0.0`.
+- *Cierre visible*: cliente real (`psql` / C-ABI / driver) ejecutando transacciones ACID contra un daemon `michi serve` durable bajo fallas inyectadas.
 
 ## Escala
 
-~26 slices, ~15 crates, seis cifras de líneas, un binario que no necesita nada más que un kernel Linux. El proyecto no muere por dificultad sino por amplitud; la regla del slice vertical es la única defensa.
+32 slices (S1–S26 cerrados, S27–S32 en Ciclo G), 15+ crates, un binario principal (`michi`) más modo embebido C-ABI y binario estático `#![no_std]` de 25 KB. El proyecto no muere por dificultad sino por amplitud; la regla del slice vertical es la única defensa.

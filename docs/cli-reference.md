@@ -28,6 +28,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi doctor` | Diagnóstico integral: syscalls, SSE2, JIT, model checker POR (spec TLA+-like) y fuzzer + bug replay | `--seed <u64>` |
 | `michi ui` | Tablero ANSI de observabilidad (contadores, gauges, percentiles `p50`/`p95`/`p99` y árbol de trazas) | `--snapshot` `--seed <u64>` |
 | `michi nostd` | Motor `#![no_std]`, compilación de ELF estático sin `libc` (`ldd`), WAL crudo y verificación S2 | `--seed <u64>` |
+| `michi epaxos` | Consenso sin líder EPaxos (1-RTT fast-path, 2-RTT slow-path, Tarjan SCC y Explicit Prepare) | `--seed <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 
