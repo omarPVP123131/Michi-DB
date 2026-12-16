@@ -1,14 +1,19 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use michi_txn::{IsolationLevel, TxnManager};
 
+use crate::auth::{
+    authorize_sql, scram_client_final, scram_client_first, scram_client_verify_server_final,
+    scram_server_handle_first, scram_server_verify_final, Role, UserStore,
+};
 use crate::exec::{ExecOutput, Session};
 use crate::pgwire::PgQueryResult;
+use crate::rel::{is_relational_sql, DurableRelDb};
 
 const PG_PROTO_V3: u32 = 196_608;
 const PG_SSL_REQUEST: u32 = 80_877_103;
@@ -19,6 +24,7 @@ pub struct ServerConfig {
     pub http_addr: String,
     pub db_path: Option<String>,
     pub password: Option<String>,
+    pub rbac: Option<UserStore>,
 }
 
 impl Default for ServerConfig {
@@ -28,6 +34,7 @@ impl Default for ServerConfig {
             http_addr: "127.0.0.1:9090".to_string(),
             db_path: None,
             password: None,
+            rbac: None,
         }
     }
 }
@@ -92,6 +99,15 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, String> {
             .map_err(|e| format!("failed to open wal {:?}: {:?}", path, e))?,
         None => TxnManager::in_memory_with_isolation(IsolationLevel::Serializable),
     };
+    let rel_db = match &config.db_path {
+        Some(path) => {
+            let rel_wal = format!("{}.rel.wal", path);
+            DurableRelDb::open(rel_wal.as_bytes())
+                .map_err(|e| format!("failed to open rel wal {:?}: {:?}", rel_wal, e))?
+        }
+        None => DurableRelDb::in_memory(),
+    };
+    let rel_db = Arc::new(Mutex::new(rel_db));
 
     let pg_listener = TcpListener::bind(&config.pg_addr)
         .map_err(|e| format!("failed to bind pg listener {}: {}", config.pg_addr, e))?;
@@ -117,7 +133,9 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, String> {
     let pg_shutdown = Arc::clone(&shutdown);
     let pg_metrics = Arc::clone(&metrics);
     let pg_mgr = mgr.clone();
+    let pg_rel = Arc::clone(&rel_db);
     let pg_password = config.password.clone();
+    let pg_rbac = config.rbac.clone();
     let pg_thread = thread::spawn(move || {
         let mut workers: Vec<JoinHandle<()>> = Vec::new();
         while !pg_shutdown.load(Ordering::Relaxed) {
@@ -127,9 +145,11 @@ pub fn start_server(config: ServerConfig) -> Result<ServerHandle, String> {
                     let m = Arc::clone(&pg_metrics);
                     let s = Arc::clone(&pg_shutdown);
                     let tm = pg_mgr.clone();
+                    let rdb = Arc::clone(&pg_rel);
                     let pw = pg_password.clone();
+                    let rb = pg_rbac.clone();
                     workers.push(thread::spawn(move || {
-                        handle_pg_client(stream, tm, pw, m, s);
+                        handle_pg_client(stream, tm, rdb, pw, rb, m, s);
                     }));
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -265,7 +285,9 @@ fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
 fn handle_pg_client(
     mut stream: TcpStream,
     mgr: TxnManager,
+    rel_db: Arc<Mutex<DurableRelDb>>,
     password: Option<String>,
+    rbac: Option<UserStore>,
     metrics: Arc<ServerMetrics>,
     shutdown: Arc<AtomicBool>,
 ) {
@@ -274,7 +296,15 @@ fn handle_pg_client(
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
 
     let mut session = Session::from_manager(mgr);
-    let _ = run_pg_session(&mut stream, &mut session, password.as_deref(), &metrics, &shutdown);
+    let _ = run_pg_session(
+        &mut stream,
+        &mut session,
+        &rel_db,
+        password.as_deref(),
+        rbac.as_ref(),
+        &metrics,
+        &shutdown,
+    );
 
     if session.in_txn() {
         let _ = session.execute("ROLLBACK;");
@@ -285,7 +315,9 @@ fn handle_pg_client(
 fn run_pg_session(
     stream: &mut TcpStream,
     session: &mut Session,
+    rel_db: &Arc<Mutex<DurableRelDb>>,
     password: Option<&str>,
+    rbac: Option<&UserStore>,
     metrics: &ServerMetrics,
     shutdown: &AtomicBool,
 ) -> std::io::Result<()> {
@@ -309,7 +341,69 @@ fn run_pg_session(
         break;
     }
 
-    if let Some(expected_pw) = password {
+    let mut conn_role = Role::Admin;
+    if let Some(store) = rbac {
+        let mut sasl = Vec::new();
+        sasl.extend_from_slice(&10u32.to_be_bytes());
+        sasl.extend_from_slice(b"SCRAM-SHA-256\0\0");
+        write_msg(stream, b'R', &sasl)?;
+        stream.flush()?;
+
+        let (tag1, body1) = read_tagged_msg(stream)?;
+        if tag1 != b'p' {
+            metrics.auth_failures_total.fetch_add(1, Ordering::Relaxed);
+            send_error(stream, "expected SASL initial response")?;
+            stream.flush()?;
+            return Ok(());
+        }
+        let mech_end = body1.iter().position(|&b| b == 0).unwrap_or(body1.len());
+        if &body1[..mech_end] != b"SCRAM-SHA-256" || mech_end + 5 > body1.len() {
+            metrics.auth_failures_total.fetch_add(1, Ordering::Relaxed);
+            send_error(stream, "unsupported SASL mechanism")?;
+            stream.flush()?;
+            return Ok(());
+        }
+        let cfirst = String::from_utf8_lossy(&body1[mech_end + 5..]).into_owned();
+        let step1 = match scram_server_handle_first(store, &cfirst, "michiSrvNonce42") {
+            Ok(s) => s,
+            Err(e) => {
+                metrics.auth_failures_total.fetch_add(1, Ordering::Relaxed);
+                send_error(stream, e)?;
+                stream.flush()?;
+                return Ok(());
+            }
+        };
+
+        let mut cont = Vec::new();
+        cont.extend_from_slice(&11u32.to_be_bytes());
+        cont.extend_from_slice(step1.server_first.as_bytes());
+        write_msg(stream, b'R', &cont)?;
+        stream.flush()?;
+
+        let (tag2, body2) = read_tagged_msg(stream)?;
+        if tag2 != b'p' {
+            metrics.auth_failures_total.fetch_add(1, Ordering::Relaxed);
+            send_error(stream, "expected SASL client final")?;
+            stream.flush()?;
+            return Ok(());
+        }
+        let cfinal = String::from_utf8_lossy(&body2).into_owned();
+        match scram_server_verify_final(store, &step1, &cfinal) {
+            Ok((role, server_final)) => {
+                conn_role = role;
+                let mut fin = Vec::new();
+                fin.extend_from_slice(&12u32.to_be_bytes());
+                fin.extend_from_slice(server_final.as_bytes());
+                write_msg(stream, b'R', &fin)?;
+            }
+            Err(e) => {
+                metrics.auth_failures_total.fetch_add(1, Ordering::Relaxed);
+                send_error(stream, e)?;
+                stream.flush()?;
+                return Ok(());
+            }
+        }
+    } else if let Some(expected_pw) = password {
         write_msg(stream, b'R', &3u32.to_be_bytes())?;
         stream.flush()?;
         let (tag, body) = read_tagged_msg(stream)?;
@@ -351,48 +445,94 @@ fn run_pg_session(
                     None => &body,
                 };
                 let sql = String::from_utf8_lossy(sql_bytes).into_owned();
-                match session.execute(&sql) {
-                    Ok(outputs) => {
-                        for out in outputs {
-                            match out {
-                                ExecOutput::Ok(msg) => {
+                if let Err(denied) = authorize_sql(conn_role, &sql) {
+                    metrics.errors_total.fetch_add(1, Ordering::Relaxed);
+                    send_error(stream, denied)?;
+                } else if is_relational_sql(&sql) {
+                    let exec_res = rel_db.lock().unwrap().execute(&sql);
+                    match exec_res {
+                        Ok(results) => {
+                            for res in results {
+                                if let Some(msg) = res.message {
                                     let mut cbody = msg.into_bytes();
                                     cbody.push(0);
                                     write_msg(stream, b'C', &cbody)?;
-                                }
-                                ExecOutput::Value(opt) => {
-                                    send_row_description(stream, &["value"])?;
-                                    send_data_row(stream, &[opt.as_deref()])?;
-                                    let mut cbody = b"SELECT 1".to_vec();
-                                    cbody.push(0);
-                                    write_msg(stream, b'C', &cbody)?;
-                                }
-                                ExecOutput::Rows { headers, rows } => {
-                                    send_row_description(stream, &headers)?;
-                                    for r in &rows {
-                                        let cells: Vec<Option<&str>> =
-                                            r.iter().map(|s| Some(s.as_str())).collect();
+                                } else {
+                                    let hdrs: Vec<&str> =
+                                        res.headers.iter().map(String::as_str).collect();
+                                    send_row_description(stream, &hdrs)?;
+                                    for row in &res.rows {
+                                        let disp: Vec<String> =
+                                            row.iter().map(|v| v.display()).collect();
+                                        let cells: Vec<Option<&str>> = disp
+                                            .iter()
+                                            .map(|s| {
+                                                if s == "NULL" {
+                                                    None
+                                                } else {
+                                                    Some(s.as_str())
+                                                }
+                                            })
+                                            .collect();
                                         send_data_row(stream, &cells)?;
                                     }
-                                    let mut cbody = format!("SELECT {}", rows.len()).into_bytes();
-                                    cbody.push(0);
-                                    write_msg(stream, b'C', &cbody)?;
-                                }
-                                ExecOutput::Explain(plan) => {
-                                    send_row_description(stream, &["QUERY PLAN"])?;
-                                    for line in plan.lines() {
-                                        send_data_row(stream, &[Some(line)])?;
-                                    }
-                                    let mut cbody = b"EXPLAIN".to_vec();
+                                    let mut cbody =
+                                        format!("SELECT {}", res.rows.len()).into_bytes();
                                     cbody.push(0);
                                     write_msg(stream, b'C', &cbody)?;
                                 }
                             }
                         }
+                        Err(err) => {
+                            metrics.errors_total.fetch_add(1, Ordering::Relaxed);
+                            send_error(stream, &err.render(&sql))?;
+                        }
                     }
-                    Err(err) => {
-                        metrics.errors_total.fetch_add(1, Ordering::Relaxed);
-                        send_error(stream, &err.render(&sql))?;
+                } else {
+                    match session.execute(&sql) {
+                        Ok(outputs) => {
+                            for out in outputs {
+                                match out {
+                                    ExecOutput::Ok(msg) => {
+                                        let mut cbody = msg.into_bytes();
+                                        cbody.push(0);
+                                        write_msg(stream, b'C', &cbody)?;
+                                    }
+                                    ExecOutput::Value(opt) => {
+                                        send_row_description(stream, &["value"])?;
+                                        send_data_row(stream, &[opt.as_deref()])?;
+                                        let mut cbody = b"SELECT 1".to_vec();
+                                        cbody.push(0);
+                                        write_msg(stream, b'C', &cbody)?;
+                                    }
+                                    ExecOutput::Rows { headers, rows } => {
+                                        send_row_description(stream, &headers)?;
+                                        for r in &rows {
+                                            let cells: Vec<Option<&str>> =
+                                                r.iter().map(|s| Some(s.as_str())).collect();
+                                            send_data_row(stream, &cells)?;
+                                        }
+                                        let mut cbody =
+                                            format!("SELECT {}", rows.len()).into_bytes();
+                                        cbody.push(0);
+                                        write_msg(stream, b'C', &cbody)?;
+                                    }
+                                    ExecOutput::Explain(plan) => {
+                                        send_row_description(stream, &["QUERY PLAN"])?;
+                                        for line in plan.lines() {
+                                            send_data_row(stream, &[Some(line)])?;
+                                        }
+                                        let mut cbody = b"EXPLAIN".to_vec();
+                                        cbody.push(0);
+                                        write_msg(stream, b'C', &cbody)?;
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            metrics.errors_total.fetch_add(1, Ordering::Relaxed);
+                            send_error(stream, &err.render(&sql))?;
+                        }
                     }
                 }
                 let tx_status = if session.in_txn() { b'T' } else { b'I' };
@@ -497,6 +637,9 @@ impl PgAuthClient {
         stream.write_all(&startup).map_err(|e| e.to_string())?;
         stream.flush().map_err(|e| e.to_string())?;
 
+        let mut client_first = String::new();
+        let mut expected_server_sig: Option<[u8; 32]> = None;
+
         loop {
             let (tag, body) = read_tagged_msg(&mut stream).map_err(|e| e.to_string())?;
             match tag {
@@ -509,6 +652,31 @@ impl PgAuthClient {
                             pbody.push(0);
                             write_msg(&mut stream, b'p', &pbody).map_err(|e| e.to_string())?;
                             stream.flush().map_err(|e| e.to_string())?;
+                        } else if code == 10 {
+                            client_first = scram_client_first(user, "michiCliNonce42");
+                            let mut pbody = Vec::new();
+                            pbody.extend_from_slice(b"SCRAM-SHA-256\0");
+                            pbody.extend_from_slice(&(client_first.len() as i32).to_be_bytes());
+                            pbody.extend_from_slice(client_first.as_bytes());
+                            write_msg(&mut stream, b'p', &pbody).map_err(|e| e.to_string())?;
+                            stream.flush().map_err(|e| e.to_string())?;
+                        } else if code == 11 {
+                            let sfirst = String::from_utf8_lossy(&body[4..]).into_owned();
+                            let pw = password.unwrap_or("");
+                            let (cfinal, exp_sig) =
+                                scram_client_final(pw, &client_first, &sfirst)
+                                    .map_err(|e| e.to_string())?;
+                            expected_server_sig = Some(exp_sig);
+                            write_msg(&mut stream, b'p', cfinal.as_bytes())
+                                .map_err(|e| e.to_string())?;
+                            stream.flush().map_err(|e| e.to_string())?;
+                        } else if code == 12 {
+                            let sfinal = String::from_utf8_lossy(&body[4..]).into_owned();
+                            if let Some(exp) = expected_server_sig {
+                                if !scram_client_verify_server_final(&sfinal, &exp) {
+                                    return Err("server SCRAM signature verification failed".into());
+                                }
+                            }
                         }
                     }
                 }
@@ -672,6 +840,7 @@ pub fn selftest_serve(seed: u64) -> Result<ServeSelftestReport, String> {
         http_addr: "127.0.0.1:0".to_string(),
         db_path: Some(wal_str.clone()),
         password: Some("michi-secret".to_string()),
+        rbac: None,
     };
     let srv = start_server(cfg.clone())?;
     let pg_addr = srv.pg_addr();
@@ -730,6 +899,7 @@ pub fn selftest_serve(seed: u64) -> Result<ServeSelftestReport, String> {
     srv2.shutdown();
 
     let _ = std::fs::remove_file(&wal);
+    let _ = std::fs::remove_file(format!("{}.rel.wal", wal_str));
 
     let persisted_after_restart = sel.rows.len() == 12
         && rb_after
@@ -751,6 +921,138 @@ pub fn selftest_serve(seed: u64) -> Result<ServeSelftestReport, String> {
     })
 }
 
+pub struct RelServeSelftestReport {
+    pub seed: u64,
+    pub tables: usize,
+    pub join_rows: usize,
+    pub cdmx_rev: String,
+    pub gdl_rev: String,
+    pub persisted_after_restart: bool,
+}
+
+impl RelServeSelftestReport {
+    pub fn is_ok(&self) -> bool {
+        self.tables == 2
+            && self.join_rows == 2
+            && self.cdmx_rev == "20.25"
+            && self.gdl_rev == "50.05"
+            && self.persisted_after_restart
+    }
+
+    pub fn render(&self) -> String {
+        format!(
+            "seed={} tables={} join_rows={} cdmx_rev={} gdl_rev={} persisted_after_restart={}\n",
+            self.seed,
+            self.tables,
+            self.join_rows,
+            self.cdmx_rev,
+            self.gdl_rev,
+            self.persisted_after_restart
+        )
+    }
+}
+
+pub fn selftest_serve_relational(seed: u64) -> Result<RelServeSelftestReport, String> {
+    let mut wal = std::env::temp_dir();
+    wal.push(format!(
+        "michi-serve-rel-{}-{}.wal",
+        std::process::id(),
+        seed
+    ));
+    let wal_str = wal.to_string_lossy().into_owned();
+    let rel_wal_str = format!("{}.rel.wal", wal_str);
+    let _ = std::fs::remove_file(&wal);
+    let _ = std::fs::remove_file(&rel_wal_str);
+
+    let cfg = ServerConfig {
+        pg_addr: "127.0.0.1:0".to_string(),
+        http_addr: "127.0.0.1:0".to_string(),
+        db_path: Some(wal_str.clone()),
+        password: Some("rel-pw".to_string()),
+        rbac: None,
+    };
+
+    let srv1 = start_server(cfg.clone())?;
+    let mut c1 = PgAuthClient::connect(srv1.pg_addr(), "michi", Some("rel-pw"))?;
+    c1.query("CREATE TABLE users (id INT PRIMARY KEY, name TEXT, city TEXT);")?;
+    c1.query("CREATE TABLE orders (oid INT PRIMARY KEY, user_id INT, amount DECIMAL(10, 2));")?;
+    c1.query("INSERT INTO users VALUES (1, 'ada', 'cdmx'), (2, 'grace', 'cdmx'), (3, 'linus', 'gdl');")?;
+    c1.query("INSERT INTO orders VALUES (10, 1, 0.10), (11, 1, 0.20), (12, 2, 19.95), (13, 3, 40.05);")?;
+    c1.query("UPDATE orders SET amount = 50.05 WHERE oid = 13;")?;
+    c1.close();
+    srv1.shutdown();
+
+    let srv2 = start_server(cfg)?;
+    let mut c2 = PgAuthClient::connect(srv2.pg_addr(), "michi", Some("rel-pw"))?;
+    let join = c2.query(
+        "SELECT users.city, COUNT(*) AS cnt, SUM(orders.amount) AS rev \
+         FROM users INNER JOIN orders ON users.id = orders.user_id \
+         GROUP BY city ORDER BY city ASC;",
+    )?;
+    c2.close();
+    srv2.shutdown();
+
+    let _ = std::fs::remove_file(&wal);
+    let _ = std::fs::remove_file(&rel_wal_str);
+
+    let mut cdmx_rev = String::new();
+    let mut gdl_rev = String::new();
+    for row in &join.rows {
+        let city = row.first().and_then(|c| c.as_deref()).unwrap_or("");
+        let rev = row.get(2).and_then(|c| c.as_deref()).unwrap_or("");
+        if city == "cdmx" {
+            cdmx_rev = rev.to_string();
+        } else if city == "gdl" {
+            gdl_rev = rev.to_string();
+        }
+    }
+    let persisted_after_restart = join.rows.len() == 2 && cdmx_rev == "20.25" && gdl_rev == "50.05";
+
+    Ok(RelServeSelftestReport {
+        seed,
+        tables: 2,
+        join_rows: join.rows.len(),
+        cdmx_rev,
+        gdl_rev,
+        persisted_after_restart,
+    })
+}
+
+pub fn selftest_serve_scram_rbac(seed: u64) -> Result<bool, String> {
+    let mut store = UserStore::new();
+    store.add_user("admin", "adm-42", Role::Admin, b"s-adm-01", 4096);
+    store.add_user("writer", "wrt-42", Role::Writer, b"s-wrt-02", 4096);
+    store.add_user("reader", "rdr-42", Role::Reader, b"s-rdr-03", 4096);
+
+    let srv = start_server(ServerConfig {
+        pg_addr: "127.0.0.1:0".to_string(),
+        http_addr: "127.0.0.1:0".to_string(),
+        db_path: None,
+        password: None,
+        rbac: Some(store),
+    })?;
+    let addr = srv.pg_addr();
+
+    let bad_rejected = PgAuthClient::connect(addr, "admin", Some("wrong")).is_err();
+
+    let mut c_adm = PgAuthClient::connect(addr, "admin", Some("adm-42"))?;
+    c_adm.query("CREATE TABLE secrets (id INT PRIMARY KEY, note TEXT);")?;
+    c_adm.close();
+
+    let mut c_wrt = PgAuthClient::connect(addr, "writer", Some("wrt-42"))?;
+    c_wrt.query(&format!("INSERT INTO secrets VALUES (1, 'seed-{}');", seed))?;
+    let writer_ddl_denied = c_wrt.query("DROP TABLE secrets;").is_err();
+    c_wrt.close();
+
+    let mut c_rdr = PgAuthClient::connect(addr, "reader", Some("rdr-42"))?;
+    let sel = c_rdr.query("SELECT id, note FROM secrets;")?;
+    let reader_write_denied = c_rdr.query("INSERT INTO secrets VALUES (2, 'bad');").is_err();
+    c_rdr.close();
+
+    srv.shutdown();
+    Ok(bad_rejected && writer_ddl_denied && reader_write_denied && sel.rows.len() == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -759,5 +1061,16 @@ mod tests {
     fn unified_server_multi_client_auth_http_and_restart_persistence() {
         let report = selftest_serve(42).unwrap();
         assert!(report.is_ok(), "{}", report.render());
+    }
+
+    #[test]
+    fn unified_server_relational_sql_persists_across_restart() {
+        let report = selftest_serve_relational(42).unwrap();
+        assert!(report.is_ok(), "{}", report.render());
+    }
+
+    #[test]
+    fn unified_server_scram_sha256_and_rbac_over_tcp() {
+        assert!(selftest_serve_scram_rbac(42).unwrap());
     }
 }

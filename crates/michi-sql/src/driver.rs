@@ -281,6 +281,7 @@ pub fn selftest_disagg(seed: u64) -> Result<DisaggReport, String> {
         http_addr: "127.0.0.1:0".to_string(),
         db_path: None,
         password: Some("pool-pw".to_string()),
+        rbac: None,
     })?;
     let pool = ConnectionPool::new(srv.pg_addr(), "app", Some("pool-pw".to_string()), 3);
 

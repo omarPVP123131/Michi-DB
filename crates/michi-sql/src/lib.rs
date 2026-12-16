@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod bench;
 pub mod catalog;
 pub mod disagg;
@@ -14,6 +15,12 @@ pub mod soak;
 pub mod types;
 pub mod vec_exec;
 
+pub use auth::{
+    authorize_sql, base64_decode, base64_encode, hmac_sha256, pbkdf2_hmac_sha256,
+    scram_client_final, scram_client_first, scram_client_verify_server_final,
+    scram_server_handle_first, scram_server_verify_final, selftest_auth, sha256,
+    AuthSelftestReport, Role, ScramServerStep1, ScramUser, UserStore,
+};
 pub use bench::{
     csv_export, csv_import, run_tpcc, run_ycsb, selftest_sql_bench, SqlBenchReport, TpccReport,
     YcsbReport,
@@ -29,10 +36,14 @@ pub use opt::{AccessPath, CostOptimizer, EquiDepthHistogram, HyperLogLog, TableS
 pub use parser::{parse_script, CmpOp, Column, Expr, Field, ParseError, Stmt};
 pub use pgwire::{selftest_pgwire, serve_pgwire_session, PgQueryResult, PgWireClient};
 pub use plan::{build_plan, Plan, TxnAction};
-pub use rel::{selftest_full_sql, FullSqlSelftestReport, RelDb, RelError, RelResult};
+pub use rel::{
+    is_relational_sql, selftest_full_sql, DurableRelDb, FullSqlSelftestReport, RelDb, RelError,
+    RelResult,
+};
 pub use server::{
-    http_get, selftest_serve, start_server, PgAuthClient, ServeSelftestReport, ServerConfig,
-    ServerHandle, ServerMetrics,
+    http_get, selftest_serve, selftest_serve_relational, selftest_serve_scram_rbac, start_server,
+    PgAuthClient, RelServeSelftestReport, ServeSelftestReport, ServerConfig, ServerHandle,
+    ServerMetrics,
 };
 pub use soak::{selftest_soak, SoakReport};
 pub use types::{Decimal, SqlType, SqlValue};

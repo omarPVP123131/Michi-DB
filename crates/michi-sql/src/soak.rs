@@ -69,6 +69,7 @@ pub fn selftest_soak(seed: u64, rounds: usize, workers: usize) -> Result<SoakRep
         http_addr: "127.0.0.1:0".to_string(),
         db_path: Some(wal_str),
         password: Some("soak-secret".to_string()),
+        rbac: None,
     };
 
     let ledger: Arc<Mutex<BTreeMap<String, String>>> = Arc::new(Mutex::new(BTreeMap::new()));

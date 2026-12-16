@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
+use michi_wal::{ReplayMode, Wal, WalOp};
+
 use crate::catalog::{Catalog, CatalogError, ColumnDef, Migration, TableSchema};
 use crate::lexer::{render_diagnostic, Span};
 use crate::types::{Decimal, SqlType, SqlValue};
 
-pub type UdfFn = Box<dyn Fn(&[SqlValue]) -> Result<SqlValue, RelError>>;
+pub type UdfFn = Box<dyn Fn(&[SqlValue]) -> Result<SqlValue, RelError> + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelError {
@@ -1550,11 +1552,116 @@ impl RelDb {
             RExpr::Window { .. } => Err(RelError::Runtime("window outside projection".into())),
         }
     }
+    pub fn table_count(&self) -> usize {
+        self.tables.len()
+    }
 }
 
 impl Default for RelDb {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+const REL_WAL_KEY: &[u8] = b"__michi_rel_sql";
+
+pub fn is_rel_mutating_sql(sql: &str) -> bool {
+    let trimmed = sql.trim_start();
+    let upper = trimmed
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CREATE" | "DROP" | "ALTER" | "INSERT" | "UPDATE" | "DELETE"
+    )
+}
+
+pub fn is_relational_sql(sql: &str) -> bool {
+    let trimmed = sql.trim_start();
+    let mut parts = trimmed.split_whitespace();
+    let first = parts.next().unwrap_or("").to_ascii_uppercase();
+    match first.as_str() {
+        "CREATE" | "DROP" | "ALTER" | "INSERT" | "UPDATE" | "WITH" => true,
+        "DELETE" => {
+            let second = parts.next().unwrap_or("").to_ascii_uppercase();
+            second == "FROM"
+        }
+        "SELECT" => {
+            let upper = trimmed.to_ascii_uppercase();
+            let tokens: Vec<&str> = upper.split_whitespace().collect();
+            for w in tokens.windows(2) {
+                if w[0] == "FROM" {
+                    let tbl = w[1].trim_end_matches(';');
+                    if tbl == "KV" {
+                        return false;
+                    }
+                    return true;
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+pub struct DurableRelDb {
+    db: RelDb,
+    wal: Option<Wal>,
+    replayed_stmts: usize,
+}
+
+impl DurableRelDb {
+    pub fn in_memory() -> Self {
+        Self {
+            db: RelDb::new(),
+            wal: None,
+            replayed_stmts: 0,
+        }
+    }
+
+    pub fn open(wal_path: &[u8]) -> Result<Self, RelError> {
+        let (wal, report) = Wal::open(wal_path, ReplayMode::TruncateTail)
+            .map_err(|e| RelError::Runtime(format!("rel wal open failed: {:?}", e)))?;
+        let mut db = RelDb::new();
+        let mut replayed = 0usize;
+        for rec in report.records {
+            if let WalOp::Put { key, value } = rec.op {
+                if key.as_slice() == REL_WAL_KEY {
+                    let sql = String::from_utf8_lossy(&value);
+                    db.execute(&sql)?;
+                    replayed += 1;
+                }
+            }
+        }
+        Ok(Self {
+            db,
+            wal: Some(wal),
+            replayed_stmts: replayed,
+        })
+    }
+
+    pub fn execute(&mut self, sql: &str) -> Result<Vec<RelResult>, RelError> {
+        let res = self.db.execute(sql)?;
+        if is_rel_mutating_sql(sql) {
+            if let Some(wal) = self.wal.as_mut() {
+                wal.append(WalOp::Put {
+                    key: REL_WAL_KEY.to_vec(),
+                    value: sql.as_bytes().to_vec(),
+                })
+                .map_err(|e| RelError::Runtime(format!("rel wal append failed: {:?}", e)))?;
+            }
+        }
+        Ok(res)
+    }
+
+    pub fn table_count(&self) -> usize {
+        self.db.table_count()
+    }
+
+    pub fn replayed_stmts(&self) -> usize {
+        self.replayed_stmts
     }
 }
 
