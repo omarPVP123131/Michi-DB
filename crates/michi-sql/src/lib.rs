@@ -10,6 +10,7 @@ pub mod pgwire;
 pub mod plan;
 pub mod rel;
 pub mod server;
+pub mod soak;
 pub mod types;
 pub mod vec_exec;
 
@@ -33,6 +34,7 @@ pub use server::{
     http_get, selftest_serve, start_server, PgAuthClient, ServeSelftestReport, ServerConfig,
     ServerHandle, ServerMetrics,
 };
+pub use soak::{selftest_soak, SoakReport};
 pub use types::{Decimal, SqlType, SqlValue};
 pub use vec_exec::{
     run_vectorized_filter_sum, ColumnBatch, ColumnVector, ExplainTrace, TraceNode,

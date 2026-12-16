@@ -8,4 +8,5 @@ description = "Relational SQL engine, cost optimizer, vectorized execution, Post
 [dependencies]
 michi-rng = { path = "../michi-rng" }
 michi-txn = { path = "../michi-txn" }
+michi-verify = { path = "../michi-verify" }
 michi-wal = { path = "../michi-wal" }
