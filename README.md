@@ -26,7 +26,7 @@ Base de datos transaccional distribuida escrita completamente desde cero en **Ru
 - **Qué significan los tags (`v0.1.0`, `v1.0.0`)**: marcan hitos internos del [`ROADMAP.md`](ROADMAP.md) (Ciclo B: nodo durable LSM; Ciclo D: primer clúster Raft cifrado sobre TCP), no estabilidad de producción ni auditoría externa.
 - **Cómo se construye**: el desarrollo combina diseño dirigido por **RFCs (`rfcs/`)**, asistencia de IA para acelerar implementación e iteración, y verificación automatizada por oráculos deterministas. Ningún módulo se acepta sin `cargo test` en verde, cero dependencias externas y un comando reproducible por semilla (`--seed`).
 - **Qué está verificado hoy**:
-  - 0 crates externos (`cargo tree`), **165 tests automatizados** en **15 crates** y compilación sin warnings.
+  - 0 crates externos (`cargo tree`), **166 tests automatizados** en **16 crates** y compilación sin warnings.
   - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), model checker con reducción de orden parcial (POR, 96,2% de poda), fuzzer guiado por cobertura + replay, 5 invariantes de Raft, inyección de fallas en syscalls, 2PC/Percolator con crash recovery, compilador JIT x86-64 (100k expresiones), motor columnar HTAP con índices especializados, cifrado/CDC/PITR/scrub en reposo, binario estático `#![no_std]` sin `libc` (25 KB, `ldd` → `not a dynamic executable`) y vectores oficiales RFC 8439 + FIPS 180-4.
 - **Limitaciones honestas actuales**:
   - Las pruebas de clúster real corren en *loopback* sobre una sola máquina (sin despliegue multi-host físico ni *soak tests* de días).
@@ -39,7 +39,7 @@ Base de datos transaccional distribuida escrita completamente desde cero en **Ru
 
 | Prueba | Comando | Resultado verificado |
 |---|---|---|
-| Suite completa | `cargo test` | **165 tests verdes**, 15 crates, 0 warnings, 0 crates externos |
+| Suite completa | `cargo test` | **166 tests verdes**, 16 crates, 0 warnings, 0 crates externos |
 | Crash & corrupción (10.000 kills) | `michi bench crash --seed 42` | **0 pérdidas, 0 lecturas corruptas**, 200/200 bit-flips detectados |
 | Contraste formal SI vs SSI | `michi txn --verify --seed 42 --cases 200` | SI: **50 violaciones** (ce=2) · SSI: **0 violaciones** |
 | Caos Raft (1.000 semillas) | `michi raft --chaos --seed 42 --seeds 1000` | **350.000 ticks**, 831k RPCs, **0 violaciones**, 1000/1000 linealizable |

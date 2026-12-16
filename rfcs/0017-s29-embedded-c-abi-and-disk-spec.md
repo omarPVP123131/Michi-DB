@@ -1,6 +1,6 @@
 # RFC-0017: Modo Embebido C-ABI (`include/michi.h`) y Especificación Formal de Formatos en Disco (`michi-embed`) — S29
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S29 (Ciclo G · Lo inagotable y camino a producción)
 - **Crate(s)**: `michi-embed` (nuevo), `michi-cli`, `docs/disk-format-spec.md`
 - **Autor**: omarPVP123131

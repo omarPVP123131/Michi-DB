@@ -1,9 +1,9 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S28** (**Ciclo G** — **RFC-0016 Implemented**)
-- Seed del último fallo: ninguno (**165 tests verdes**, 0 warnings, 0 crates externos)
-- Siguiente slice: **S29 (Ciclo G · S27–S32)** — **Modo embebido C-ABI (`include/michi.h`) + Spec formal pública de formatos en disco**: **RFC-0017 propuesto** en `rfcs/0017-s29-embedded-c-abi-and-disk-spec.md`
-- Entrada de S29: S28 verde + aprobación de `rfcs/0017-s29-embedded-c-abi-and-disk-spec.md`
+- Último slice cerrado: **S29** (**Ciclo G** — **RFC-0017 Implemented**)
+- Seed del último fallo: ninguno (**166 tests verdes**, 0 warnings, 0 crates externos)
+- Siguiente slice: **S30 (Ciclo G · S27–S32)** — **Servidor unificado persistente (`michi serve`)** con Postgres v3 wire protocol + `/health` y `/metrics`: **RFC-0018 propuesto** en `rfcs/0018-s30-unified-server-daemon.md`
+- Entrada de S30: S29 verde + aprobación de `rfcs/0018-s30-unified-server-daemon.md`
 
 ## Remotos y respaldos
 
@@ -37,9 +37,9 @@ cargo run --release -p michi-cli --bin michi -- bench crash --seed 42
 
 ## Arquitectura actual
 
-Workspace con **15 crates** (licencia dual `MIT OR Apache-2.0`): `michi-core`, `michi-rng`, `michi-wal`, `michi-traits`, `michi-verify`, `michi-sim`, `michi-storage`, `michi-txn`, `michi-sql`, `michi-net`, `michi-raft`, `michi-shard`, `michi-codegen`, `michi-nostd` (`#![no_std]`, solo `core`) y `michi-cli` (único binario `michi`). Grafo acíclico, cero crates externos.
+Workspace con **16 crates** (licencia dual `MIT OR Apache-2.0`): `michi-core`, `michi-rng`, `michi-wal`, `michi-traits`, `michi-verify`, `michi-sim`, `michi-storage`, `michi-txn`, `michi-sql`, `michi-net`, `michi-raft`, `michi-shard`, `michi-codegen`, `michi-nostd` (`#![no_std]`, solo `core`), `michi-embed` (C-ABI `staticlib` + `include/michi.h`) y `michi-cli` (único binario `michi`). Grafo acíclico, cero crates externos.
 
 ## Notas
 
-- **Regla 8 (RFC-first)**: RFC-0001..0016 (`Implemented`), RFC-0017 (`Proposed` para S29).
+- **Regla 8 (RFC-first)**: RFC-0001..0017 (`Implemented`), RFC-0018 (`Proposed` para S30).
 - **Drive siempre**: al cerrar cada slice se sube `.git` a `/michi-db/michi-db-git.tar.gz`.

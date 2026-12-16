@@ -30,6 +30,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi nostd` | Motor `#![no_std]`, compilación de ELF estático sin `libc` (`ldd`), WAL crudo y verificación S2 | `--seed <u64>` |
 | `michi epaxos` | Consenso sin líder EPaxos (1-RTT fast-path, 2-RTT slow-path, Tarjan SCC y Explicit Prepare) | `--seed <u64>` |
 | `michi rmi` | Índice aprendido RMI de 2 niveles sobre 50k claves vs búsqueda binaria (3 distribuciones) | `--seed <u64>` |
+| `michi embed` | Compila y ejecuta el cliente C real (`examples/c_client.c`) contra `libmichi_embed.a` + verifica spec de disco | `--seed <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 
