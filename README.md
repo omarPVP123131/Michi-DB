@@ -1,5 +1,10 @@
 # Michi DB
 
+[![CI](https://github.com/omarPVP123131/Michi-DB/actions/workflows/ci.yml/badge.svg)](https://github.com/omarPVP123131/Michi-DB/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/omarPVP123131/Michi-DB?label=release)](https://github.com/omarPVP123131/Michi-DB/releases)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg)](LICENSE-APACHE)
+[![Zero Dependencies](https://img.shields.io/badge/external%20crates-0-brightgreen.svg)](Cargo.lock)
+
 Base de datos transaccional distribuida escrita completamente desde cero en **Rust**, con **cero dependencias externas** (`core`/`std` únicamente) y verificación determinista de correctitud antes de cada capa.
 
 > **Norte:** matar nodos al azar, partir la red, corromper discos y desincronizar relojes sin que ninguna transacción confirmada se pierda, se duplique ni se lea en un estado imposible (*linearizabilidad + serializabilidad + durabilidad*).
