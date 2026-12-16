@@ -6,7 +6,9 @@ use michi_net::selftest_net;
 use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
-use michi_sql::{highlight_ansi, selftest_full_sql, selftest_sql, Session};
+use michi_sql::{
+    highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_sql, selftest_sql_bench, Session,
+};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
@@ -186,8 +188,18 @@ fn run_lsm(args: &[String]) {
 
 fn run_bench(args: &[String]) {
     let sub = args.get(1).map(String::as_str).unwrap_or("");
+    if sub == "sql" {
+        let seed = flag(args, "--seed", 42);
+        let report = selftest_sql_bench(seed);
+        print!("{}", report.render());
+        println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+        if !report.is_ok() {
+            std::process::exit(1);
+        }
+        return;
+    }
     if sub != "crash" {
-        eprintln!("usage: michi bench crash [--seed <u64>] [--kills <u64>]");
+        eprintln!("usage: michi bench crash [--seed <u64>] [--kills <u64>] | michi bench sql [--seed <u64>]");
         std::process::exit(2);
     }
     let seed = flag(args, "--seed", 42);
@@ -264,6 +276,24 @@ fn run_txn(args: &[String]) {
 }
 
 fn run_shell(args: &[String]) {
+    if args.iter().any(|a| a == "--pgwire-test") {
+        match selftest_pgwire() {
+            Ok(res) => {
+                println!(
+                    "pgwire_v3=ok columns={:?} rows={} tag={}",
+                    res.columns,
+                    res.rows.len(),
+                    res.command_tag
+                );
+                println!("status: OK");
+            }
+            Err(error) => {
+                eprintln!("pgwire test failed: {}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--sql-full") {
         match selftest_full_sql() {
             Ok(report) => {

@@ -71,7 +71,9 @@ dependencies = [
 name = "michi-sql"
 version = "0.1.0"
 dependencies = [
+ "michi-rng",
  "michi-txn",
+ "michi-wal",
 ]
 
 [[package]]
