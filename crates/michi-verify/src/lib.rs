@@ -1,8 +1,20 @@
 use std::collections::{BTreeMap, HashSet};
 
+pub mod fuzz;
+pub mod model_check;
+pub mod observability;
 pub mod properties;
 pub mod serializability;
 
+pub use fuzz::{
+    fuzz_frame_parser, fuzz_synthetic_bug_target, run_fuzzer, shrink_input, BugArtifact,
+    CoverageMap, FuzzReport,
+};
+pub use model_check::{
+    check_spec, ElectionAction, ElectionState, ModelCheckReport, NodeState, RaftElectionSpec, Role,
+    TlaSpec, ViolationTrace,
+};
+pub use observability::{render_ui_snapshot, HistogramSummary, MetricsRegistry, Span, Tracer};
 pub use properties::{
     generate_history, render_history, render_verdict, run_properties, Mutant, MutantKind,
     PropertyReport, DEFAULT_CASES, HISTORY_OPS,

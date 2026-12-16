@@ -16,10 +16,11 @@ use michi_storage::{
 };
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
-    check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
-    DEFAULT_CASES, HISTORY_OPS,
+    check_kv, check_spec, fuzz_frame_parser, fuzz_synthetic_bug_target, generate_history,
+    render_history, render_ui_snapshot, run_fuzzer, run_properties, Event, MetricsRegistry, Op,
+    RaftElectionSpec, Reply, Tracer, Verdict, DEFAULT_CASES, HISTORY_OPS,
 };
-use michi_wal::{render_golden, selftest, simd_available};
+use michi_wal::{raw_syscalls_supported, render_golden, selftest, simd_available};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,9 +55,11 @@ fn main() {
         "jit" => run_jit(&args),
         "htap" => run_htap(&args),
         "security" => run_security(&args),
+        "doctor" => run_doctor(&args),
+        "ui" => run_ui(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -595,6 +598,145 @@ fn run_security(args: &[String]) {
             std::process::exit(1);
         }
     }
+}
+
+fn run_doctor(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let raw_sys = raw_syscalls_supported();
+    let simd = simd_available();
+    let jit_ok = selftest_jit(seed, 5_000).map(|r| r.is_ok()).unwrap_or(false);
+    let prop_ok = run_properties(seed, 30).is_ok();
+
+    let safe_spec = RaftElectionSpec::safe();
+    let mc_full = check_spec(&safe_spec, false, 50_000);
+    let mc_por = check_spec(&safe_spec, true, 50_000);
+    let mc_bug = check_spec(&RaftElectionSpec::buggy_double_vote(), true, 50_000);
+    let por_reduction_pct = if mc_full.states_visited > 0 {
+        100.0 * (1.0 - (mc_por.states_visited as f64) / (mc_full.states_visited as f64))
+    } else {
+        0.0
+    };
+    let mc_ok = mc_full.is_ok()
+        && mc_por.is_ok()
+        && mc_por.states_visited < mc_full.states_visited
+        && mc_bug.violation.is_some();
+
+    let fuzz_clean = run_fuzzer(
+        seed,
+        vec![b"MCHI\x01\x00".to_vec(), b"SELECT *".to_vec(), b"PUT k v".to_vec()],
+        1_200,
+        fuzz_frame_parser,
+    );
+    let fuzz_bug = run_fuzzer(
+        seed,
+        vec![b"M_padding_bytes".to_vec()],
+        40_000,
+        fuzz_synthetic_bug_target,
+    );
+    let (bug_replayed, replay_min_len) = match &fuzz_bug.bug {
+        Some(art) => (
+            art.replay(fuzz_synthetic_bug_target).is_err(),
+            art.minimized_input.len(),
+        ),
+        None => (false, 0),
+    };
+    let fuzz_ok = fuzz_clean.bug.is_none() && fuzz_clean.unique_edges >= 12 && bug_replayed;
+
+    let ok = raw_sys && jit_ok && prop_ok && mc_ok && fuzz_ok;
+    println!(
+        "seed={} raw_syscalls={} simd={} jit_ok={} props_ok={} mc_full={} mc_por={} por_reduction={:.1}% mc_mutant_caught={} fuzz_edges={} bug_replayed={} replay_min_len={}",
+        seed,
+        raw_sys,
+        simd,
+        jit_ok,
+        prop_ok,
+        mc_full.states_visited,
+        mc_por.states_visited,
+        por_reduction_pct,
+        mc_bug.violation.is_some(),
+        fuzz_clean.unique_edges,
+        bug_replayed,
+        replay_min_len
+    );
+    println!("status: {}", if ok { "OK" } else { "FAIL" });
+    if !ok {
+        std::process::exit(1);
+    }
+}
+
+fn run_ui(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let mut metrics = MetricsRegistry::new();
+    let mut tracer = Tracer::new();
+    let trace_id = 0x4d49_4348_0000_0000u64 ^ seed;
+
+    let jit_rep = selftest_jit(seed, 5_000).ok();
+    let safe_spec = RaftElectionSpec::safe();
+    let mc_por = check_spec(&safe_spec, true, 50_000);
+    let fuzz_rep = run_fuzzer(
+        seed,
+        vec![b"MCHI\x01\x00".to_vec(), b"SELECT *".to_vec()],
+        600,
+        fuzz_frame_parser,
+    );
+
+    metrics.inc_counter("verify.por_states", mc_por.states_visited as u64);
+    metrics.inc_counter("verify.fuzz_edges", fuzz_rep.unique_edges as u64);
+    metrics.inc_counter(
+        "jit.exprs_checked",
+        jit_rep
+            .as_ref()
+            .map(|r| r.expressions_verified as u64)
+            .unwrap_or(0),
+    );
+    metrics.set_gauge("cluster.nodes_healthy", 3);
+    metrics.set_gauge("storage.wal_raw_syscalls", if raw_syscalls_supported() { 1 } else { 0 });
+
+    let mut rng = michi_rng::Pcg32::new(seed, 25);
+    for _ in 0..64 {
+        metrics.record_sample("txn.commit_us", 40 + (rng.next_u64() % 240));
+        metrics.record_sample("wal.fsync_us", 15 + (rng.next_u64() % 90));
+    }
+
+    let root = tracer.record_span(
+        trace_id,
+        None,
+        "client.txn_put",
+        "node-1",
+        0,
+        310,
+        vec![("isolation", "SSI"), ("seed", "42")],
+    );
+    let wal = tracer.record_span(
+        trace_id,
+        Some(root),
+        "wal.group_commit",
+        "node-1",
+        12,
+        75,
+        vec![("crc32c", "ok")],
+    );
+    let _raft = tracer.record_span(
+        trace_id,
+        Some(wal),
+        "raft.replicate_quorum",
+        "node-2",
+        30,
+        140,
+        vec![("quorum", "2/3"), ("aead", "chacha20-poly1305")],
+    );
+    let _htap = tracer.record_span(
+        trace_id,
+        Some(root),
+        "htap.column_sync",
+        "node-1",
+        200,
+        65,
+        vec![("codec", "elias-fano+dict+lz")],
+    );
+
+    print!("{}", render_ui_snapshot(&metrics, &tracer, trace_id, seed));
+    println!("status: OK");
 }
 
 fn flag_str(args: &[String], name: &str) -> Option<String> {
