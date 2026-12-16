@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Write};
 
 use michi_net::selftest_net;
 use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
-use michi_shard::{selftest_distributed_txns, selftest_shard};
+use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
 use michi_sql::{highlight_ansi, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
@@ -444,6 +444,22 @@ fn run_chaos(args: &[String]) {
 
 fn run_shard(args: &[String]) {
     let seed = flag(args, "--seed", 42);
+    if args.iter().any(|a| a == "--geo") {
+        match selftest_geo(seed) {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("geo selftest failed: {:?}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--txns") {
         match selftest_distributed_txns(seed) {
             Ok(report) => {
