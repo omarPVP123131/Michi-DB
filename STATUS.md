@@ -1,32 +1,32 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S22** (inicio de **Ciclo F** — **RFC-0010 Implemented**)
-- Seed del último fallo: ninguno (142 tests verdes)
-- Siguiente slice: **S23** — motor columnar HTAP, compresión Elias-Fano/LZ4-like/dictionary e índices invertido/R-tree/HNSW: **RFC-0011 propuesto** en `rfcs/0011-s23-columnar-htap-indexes.md`
-- Entrada de S23: S22 verde + aprobación de `rfcs/0011-s23-columnar-htap-indexes.md`
+- Último slice cerrado: **S23** (**Ciclo F** — **RFC-0011 Implemented**)
+- Seed del último fallo: ninguno (149 tests verdes)
+- Siguiente slice: **S24** — cifrado en reposo, deduplicación, snapshots incrementales, PITR, scrub continuo y cadenas tamper-evident: **RFC-0012 propuesto** en `rfcs/0012-s24-security-backup-pitr-scrub.md`
+- Entrada de S24: S23 verde + aprobación de `rfcs/0012-s24-security-backup-pitr-scrub.md`
 
 ## Remotos y respaldos
 
 - **GitHub**: `git@github.com:omarPVP123131/Michi-DB.git` (`main` + tags `v0.1.0`, `v1.0.0` sincronizados por SSH).
-- **Drive**: `/michi-db/michi-db-git.tar.gz` + snapshots `s1`–`s21`.
+- **Drive**: `/michi-db/michi-db-git.tar.gz` + snapshots `s1`–`s22`.
 - **Autoría de commits**: `omarPVP123131 <119919033+omarPVP123131@users.noreply.github.com>`.
 
 ## Comandos de demostración
 
 ```
-cargo run --release -p michi-cli --bin michi -- jit --seed 42 --exprs 100000
+cargo run --release -p michi-cli --bin michi -- htap --seed 42
 ```
 
 ```
-seed=42 exprs=100000 mismatches=0 deep_spills=9 deep_ok=true interp_us=... jit_us=... speedup=~12x wx_enforced=true
+seed=42 rows=1020 sync_v=2 ef_ratio=2.80x dict_ratio=99.26x lz_ratio=19.70x projection=2/4 htap_agg_matches=true bm25_top=30 rtree_pts=500 rtree_mismatches=0 hnsw_vecs=300 hnsw_recall5=1.000
 status: OK
 ```
 
 ```
+cargo run --release -p michi-cli --bin michi -- jit --seed 42 --exprs 100000
 cargo run --release -p michi-cli --bin michi -- bench sql --seed 42
 cargo run --release -p michi-cli --bin michi -- shell --pgwire-test
 cargo run --release -p michi-cli --bin michi -- chaos --nodes 3 --seed 42
-cargo run --release -p michi-cli --bin michi -- raft --chaos --seed 42 --seeds 200
 cargo run --release -p michi-cli --bin michi -- bench crash --seed 42
 ```
 
@@ -36,5 +36,5 @@ Workspace con **14 crates** (licencia dual `MIT OR Apache-2.0`): `michi-core`, `
 
 ## Notas
 
-- **Regla 8 (RFC-first)**: RFC-0001..0010 (`Implemented`), RFC-0011 (`Proposed` para S23).
+- **Regla 8 (RFC-first)**: RFC-0001..0011 (`Implemented`), RFC-0012 (`Proposed` para S24).
 - **Drive siempre**: al cerrar cada slice se sube `.git` a `/michi-db/michi-db-git.tar.gz`.

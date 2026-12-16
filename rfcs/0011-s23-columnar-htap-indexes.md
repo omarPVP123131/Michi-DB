@@ -1,6 +1,6 @@
 # RFC-0011: Motor Columnar HTAP, Compresión Propia e Índices Especializados (`michi-storage`) — S23
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S23 (Ciclo F · Motores y verificación)
 - **Crate(s)**: `michi-storage`, `michi-cli`
 - **Autor**: omarPVP123131

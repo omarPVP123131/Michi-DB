@@ -26,20 +26,20 @@ Base de datos transaccional distribuida escrita completamente desde cero en **Ru
 - **Qué significan los tags (`v0.1.0`, `v1.0.0`)**: marcan hitos internos del [`ROADMAP.md`](ROADMAP.md) (Ciclo B: nodo durable LSM; Ciclo D: primer clúster Raft cifrado sobre TCP), no estabilidad de producción ni auditoría externa.
 - **Cómo se construye**: el desarrollo combina diseño dirigido por **RFCs (`rfcs/`)**, asistencia de IA para acelerar implementación e iteración, y verificación automatizada por oráculos deterministas. Ningún módulo se acepta sin `cargo test` en verde, cero dependencias externas y un comando reproducible por semilla (`--seed`).
 - **Qué está verificado hoy**:
-  - 0 crates externos (`cargo tree`), **142 tests automatizados** y compilación sin warnings.
-  - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), 5 invariantes de Raft, inyección de fallas en syscalls, 2PC/Percolator con crash recovery y vectores oficiales RFC 8439.
+  - 0 crates externos (`cargo tree`), **149 tests automatizados** y compilación sin warnings.
+  - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), 5 invariantes de Raft, inyección de fallas en syscalls, 2PC/Percolator con crash recovery, compilador JIT x86-64 (100k expresiones), motor columnar HTAP con índices especializados y vectores oficiales RFC 8439.
 - **Limitaciones honestas actuales**:
   - Las pruebas de clúster real corren en *loopback* sobre una sola máquina (sin despliegue multi-host físico ni *soak tests* de días).
   - La criptografía propia (`ChaCha20-Poly1305`) cumple vectores RFC 8439 pero **no** ha pasado auditoría criptográfica independiente (ver [`SECURITY.md`](SECURITY.md)).
-  - El SQL actual es un subconjunto fino (`michi-sql`); el SQL completo (`S20–S21`), codegen JIT x86-64 (`S22`) y el binario `#![no_std]` (`S26`) siguen en roadmap.
+  - Siguen en roadmap el cifrado/dedup/PITR/scrub en reposo (`S24`), el model checker POR + fuzzer (`S25`) y el binario estático `#![no_std]` (`S26`).
 
 ---
 
-## Evidencia verificada (`v1.0.0` + Ciclo E)
+## Evidencia verificada (`v1.0.0` + Ciclo E + Ciclo F)
 
 | Prueba | Comando | Resultado verificado |
 |---|---|---|
-| Suite completa | `cargo test` | **142 tests verdes**, 0 warnings, 0 crates externos |
+| Suite completa | `cargo test` | **149 tests verdes**, 0 warnings, 0 crates externos |
 | Crash & corrupción (10.000 kills) | `michi bench crash --seed 42` | **0 pérdidas, 0 lecturas corruptas**, 200/200 bit-flips detectados |
 | Contraste formal SI vs SSI | `michi txn --verify --seed 42 --cases 200` | SI: **50 violaciones** (ce=2) · SSI: **0 violaciones** |
 | Caos Raft (1.000 semillas) | `michi raft --chaos --seed 42 --seeds 1000` | **350.000 ticks**, 831k RPCs, **0 violaciones**, 1000/1000 linealizable |
@@ -122,7 +122,7 @@ michi-cli           → [único binario: michi]
 | `michi-sim` | Event loop determinista ordenado por `(at, seq)` |
 | `michi-verify` | Oráculo de linealizabilidad, oráculo de serializabilidad, property runner, mutantes y golden files |
 | `michi-wal` | CRC32C, xxHash64, varint, frames versionados, bitpacking SSE2, syscalls crudos `asm!`, WAL + group commit |
-| `michi-storage` | SkipList en arena, MemTable, Bloom filters, SSTables por bloques, LSM multinivel y crash harness |
+| `michi-storage` | SkipList en arena, MemTable, Bloom, SSTables, LSM, motor columnar HTAP (Elias-Fano/LZ/Dict) e índices BM25/R-tree/HNSW |
 | `michi-txn` | TSO lock-free, MVCC, SI, SSI, `LockManager` + *wait-for graph*, `AS OF`, GC y verificador concurrente |
 | `michi-sql` | Lexer con *spans*, parser, planificador (`IndexPointLookup`/`RangeScan`/`FullScan`), `EXPLAIN`, resaltado ANSI |
 | `michi-net` | Protocolo `MNET` v1, flow control, ChaCha20-Poly1305 + `KeyRing`, Gossip SWIM, Phi-Accrual, Merkle, `TcpNetwork` |

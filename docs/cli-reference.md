@@ -23,6 +23,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi chaos` | Clúster real TCP + `WalRaftStore` + ChaCha20-Poly1305 + Gossip + anti-entropy | `--nodes <u64>` `--seed <u64>` |
 | `michi shard` | Sharding rango/hash, split/merge, rebalanceo, 2PC/Percolator/HLC/GSI y geo/CRDTs/Escrow | `--seed <u64>` `--ops <u64>` `--txns` `--geo` |
 | `michi jit` | Compilador JIT x86-64 propio (W^X) + verificación diferencial de 100k expresiones | `--seed <u64>` `--exprs <u64>` |
+| `michi htap` | Motor columnar HTAP (Elias-Fano, LZ4-like, Dictionary+RLE) + índices BM25, R-tree 2D y HNSW | `--seed <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 
