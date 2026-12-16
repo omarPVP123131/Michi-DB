@@ -24,7 +24,11 @@ jobs:
       - name: Verify zero third-party dependencies
         run: |
           test "$(grep -c '^source = ' Cargo.lock || true)" -eq 0
-          cargo tree --prefix none | awk '{print $1}' | sort -u | grep -v '^michi-' && exit 1 || true
+          BAD="$(cargo tree --prefix none | awk 'NF {print $1}' | sort -u | grep -v '^michi-' || true)"
+          if [ -n "$BAD" ]; then
+            echo "Found non-michi crates: $BAD"
+            exit 1
+          fi
 
       - name: Run full workspace test suite (warnings as errors)
         env:
