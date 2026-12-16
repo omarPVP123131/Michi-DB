@@ -11,8 +11,8 @@ use michi_raft::{
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
 use michi_sql::{
-    highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_serve, selftest_sql,
-    selftest_sql_bench, start_server, ServerConfig, Session,
+    highlight_ansi, selftest_disagg, selftest_full_sql, selftest_pgwire, selftest_serve,
+    selftest_sql, selftest_sql_bench, start_server, ServerConfig, Session,
 };
 use michi_storage::{
     run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, selftest_rmi, selftest_security,
@@ -66,9 +66,10 @@ fn main() {
         "rmi" => run_rmi(&args),
         "embed" => run_embed(&args),
         "serve" => run_serve(&args),
+        "disagg" => run_disagg(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>] | serve [--selftest] [--db <path>] [--listen <addr>] [--http <addr>] [--password <pw>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>] | serve [--selftest] [--db <path>] [--listen <addr>] [--http <addr>] [--password <pw>] | disagg [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -1075,6 +1076,23 @@ fn run_serve(args: &[String]) {
         }
         Err(error) => {
             eprintln!("failed to start michi serve: {}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_disagg(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    match selftest_disagg(seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("disagg selftest failed: {}", error);
             std::process::exit(1);
         }
     }

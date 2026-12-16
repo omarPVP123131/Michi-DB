@@ -1,5 +1,7 @@
 pub mod bench;
 pub mod catalog;
+pub mod disagg;
+pub mod driver;
 pub mod exec;
 pub mod lexer;
 pub mod opt;
@@ -16,6 +18,10 @@ pub use bench::{
     YcsbReport,
 };
 pub use catalog::{Catalog, CatalogError, ColumnDef, Migration, TableSchema};
+pub use disagg::{start_page_server, ComputeNode, PageServerHandle};
+pub use driver::{
+    selftest_disagg, ConnectionPool, DisaggReport, PooledConn, PreparedStatement,
+};
 pub use exec::{selftest_sql, ExecOutput, Session, SqlError, SqlSelftestReport};
 pub use lexer::{highlight_ansi, render_diagnostic, tokenize, LexError, Span, Token, TokenKind};
 pub use opt::{AccessPath, CostOptimizer, EquiDepthHistogram, HyperLogLog, TableStats};
