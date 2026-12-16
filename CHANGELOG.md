@@ -2,8 +2,14 @@
 
 Todos los hitos relevantes de **Michi DB** ordenados por slice y versión.
 
-## [Unreleased] — Ciclos E y F completos (S17–S26 · 15 crates · 161 tests)
+## [v2.0.0] — 2026-12-16 (Ciclos E, F y G completos · S17–S32 · 16 crates · 169 tests)
 
+- **S32 (RFC-0020)**: suite operativa `michi soak --seed 42 --rounds 5 --workers 4` (*rolling restarts* multi-worker sobre `michi serve` con 0 pérdidas y verificación linealizable), CI completo en `.github/workflows/ci.yml` (33 checks E2E + `-D warnings` + gate 0 dependencias) y `.github/workflows/release.yml` (auto-tag/release con artefactos y `SHA256SUMS.txt`).
+- **S31 (RFC-0019)**: almacenamiento desagregado (`PageServer` TCP durable + `ComputeNode` stateless con caché LRU y failover + lecturas históricas por LSN) y driver cliente con `ConnectionPool` + `PreparedStatement` anti-SQLi (`michi disagg`).
+- **S30 (RFC-0018)**: servidor unificado persistente **`michi serve`** (TCP multi-cliente Postgres v3 con autenticación en tiempo constante, sesiones SSI independientes sobre WAL durable y endpoints HTTP `/health` + `/metrics`).
+- **S29 (RFC-0017)**: biblioteca embebida C-ABI `crates/michi-embed` (`staticlib`) + `include/michi.h` verificada con `examples/c_client.c` compilado con `gcc` (`michi embed`) + especificación formal pública `docs/disk-format-spec.md` (`MCHI`, `MSST`, `MMAN`, `MNET`, `MENC`).
+- **S28 (RFC-0016)**: índice aprendido **RMI** de 2 niveles en `michi-storage` con cotas exactas `[min_err, max_err]` y reducción de **4,34x** en comparaciones sobre 50.000 claves (`michi rmi`).
+- **S27 (RFC-0015)**: consenso sin líder **EPaxos** en `michi-raft` con *fast-path* 1-RTT, *slow-path* 2-RTT, resolución determinista de ciclos por **Tarjan SCC** y recuperación *Explicit Prepare* (`michi epaxos`).
 - **S26 (RFC-0014)**: crate `michi-nostd` (`#![no_std]`, solo `core`), allocator `mmap` con free-list por clases de tamaño, syscalls crudos x86-64, binario estático ELF de 25 KB sin `libc` (`ldd` → `not a dynamic executable`) y verificación linealizable con el mismo oráculo `michi-verify` de S2 (`michi nostd --seed 42`).
 - **S25 (RFC-0013)**: model checker con reducción de orden parcial (POR, 96,2% de poda) sobre spec TLA+-like (`RaftElectionSpec`), fuzzer guiado por cobertura + minimización + replay, `michi doctor`, `michi ui --snapshot`, métricas (`p50`/`p95`/`p99`) y tracing distribuido.
 - **S24 (RFC-0012)**: SHA-256 (FIPS 180-4), cifrado en reposo ChaCha20-Poly1305 con rotación KEK/DEK, deduplicación por contenido con CDC (`xxhash64`), snapshots incrementales, PITR exacto por LSN, `Scrubber` de *bit-rot* y `TamperEvidentChain` (`michi security --seed 42`).

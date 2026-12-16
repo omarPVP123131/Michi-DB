@@ -6,9 +6,14 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   verify:
+    name: Build, Test & Full E2E Suite (S1-S32)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,27 +21,55 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Run full workspace test suite
-        run: cargo test --workspace
-
       - name: Verify zero third-party dependencies
         run: |
+          test "$(grep -c '^source = ' Cargo.lock || true)" -eq 0
           cargo tree --prefix none | awk '{print $1}' | sort -u | grep -v '^michi-' && exit 1 || true
 
-      - name: Build release binary
-        run: cargo build --release -p michi-cli --bin michi
+      - name: Run full workspace test suite (warnings as errors)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --workspace
 
-      - name: Run deterministic verification and chaos smoke checks
+      - name: Build release binary and embedded C-ABI staticlib
         run: |
-          ./target/release/michi sim --seed 42 --steps 10000 --nodes 3
-          ./target/release/michi verify --seed 42
-          ./target/release/michi wal
-          ./target/release/michi storage --seed 42 --ops 500
-          ./target/release/michi lsm --seed 42 --ops 1200
-          ./target/release/michi bench crash --seed 42 --kills 1000
-          ./target/release/michi txn --verify --seed 42 --cases 100
-          ./target/release/michi shell --demo
-          ./target/release/michi net
-          ./target/release/michi raft --chaos --seed 42 --seeds 50
-          ./target/release/michi raft --membership --seed 42
-          ./target/release/michi chaos --nodes 3 --seed 42
+          cargo build --release -p michi-cli --bin michi
+          cargo build --release -p michi-embed
+
+      - name: Run full end-to-end verification matrix (Ciclos A-G)
+        run: |
+          set -euo pipefail
+          BIN="./target/release/michi"
+          $BIN sim --seed 42 --steps 10000 --nodes 3
+          $BIN verify --seed 42
+          $BIN wal
+          $BIN storage --seed 42 --ops 500
+          $BIN lsm --seed 42 --ops 1200
+          $BIN bench crash --seed 42 --kills 1000
+          $BIN txn --seed 42 --txns 100
+          $BIN txn --ssi --seed 42 --txns 100
+          $BIN txn --verify --seed 42 --cases 100
+          $BIN shell --demo
+          $BIN shell --sql-full
+          $BIN shell --pgwire-test
+          $BIN bench sql --seed 42
+          $BIN net
+          $BIN raft --seed 42
+          $BIN raft --chaos --seed 42 --seeds 100
+          $BIN raft --membership --seed 42
+          $BIN chaos --nodes 3 --seed 42
+          $BIN shard --seed 42 --ops 500
+          $BIN shard --txns --seed 42
+          $BIN shard --geo --seed 42
+          $BIN jit --seed 42 --exprs 100000
+          $BIN htap --seed 42
+          $BIN security --seed 42
+          $BIN doctor --seed 42
+          $BIN ui --snapshot --seed 42
+          $BIN nostd --seed 42
+          $BIN epaxos --seed 42
+          $BIN rmi --seed 42
+          $BIN embed --seed 42
+          $BIN serve --selftest --seed 42
+          $BIN disagg --seed 42
+          $BIN soak --seed 42 --rounds 5 --workers 4

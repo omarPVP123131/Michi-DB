@@ -33,6 +33,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi embed` | Compila y ejecuta el cliente C real (`examples/c_client.c`) contra `libmichi_embed.a` + verifica spec de disco | `--seed <u64>` |
 | `michi serve` | Daemon TCP multi-cliente Postgres v3 (SSI durable + auth) y HTTP `/health` + `/metrics` | `--selftest` `--db <path>` `--listen <addr>` `--http <addr>` `--password <pw>` |
 | `michi disagg` | PageServer TCP durable + failover stateless de ComputeNodes + ConnectionPool y PreparedStatement anti-SQLi | `--seed <u64>` |
+| `michi soak` | Suite operativa de *rolling restarts* multi-worker sobre `michi serve` (0 pérdidas + linealizabilidad S2) | `--seed <u64>` `--rounds <u64>` `--workers <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 

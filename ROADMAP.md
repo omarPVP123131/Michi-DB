@@ -34,7 +34,7 @@ michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
 michi-txn           → michi-rng, michi-wal, michi-verify
-michi-sql           → michi-txn, michi-rng, michi-wal
+michi-sql           → michi-txn, michi-rng, michi-verify, michi-wal
 michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
 michi-shard         → michi-core, michi-rng, michi-wal
@@ -63,7 +63,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 15 crates (roadmap S1–S26 completo). Jamás se añade una dependencia externa.
+Actualmente existen 16 crates (roadmap S1–S32 completo). Jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -128,15 +128,15 @@ Actualmente existen 15 crates (roadmap S1–S26 completo). Jamás se añade una 
 - **S26** Modo núcleo: `#![no_std]`, allocator propio, syscalls crudos y binario estático sin libc, con **el mismo `put` de S2** verificado por **el mismo checker**. *(cerrado — RFC-0014)*
 - *Cierre visible*: `michi nostd --seed 42` y `ldd /tmp/michi-nostd-build/michi-nostd-static` → «not a dynamic executable» (25 KB).
 
-### Ciclo G · Lo inagotable y camino a producción (S27–S32)
+### Ciclo G · Lo inagotable y camino a producción (S27–S32) → `v2.0.0` *(cerrado)*
 
 - **S27** **EPaxos (consenso 1-RTT sin líder)**: instancias por réplica, grafo de dependencias `(deps, seq)`, *fast-path* 1-RTT sin líder, *slow-path* ante conflictos y ejecución por SCC (Tarjan) verificada con `michi-verify`. *(cerrado — RFC-0015)*
 - **S28** **Índices aprendidos (RMI)**: Recursive Model Index de 2 niveles con cotas exactas `[min_err, max_err]` sobre SSTables ordenadas, comparado en latencia y comparaciones contra búsqueda binaria e índice *sparse*. *(cerrado — RFC-0016)*
 - **S29** **Modo embebido C-ABI + Spec pública de formatos en disco**: biblioteca embebida con `include/michi.h` verificada con cliente real compilado en C (`gcc`) + especificación formal `docs/disk-format-spec.md` (`MCHI`, `MSST`, `MMAN`, `MNET`, `MENC`) con vectores de bytes. *(cerrado — RFC-0017)*
 - **S30** **Servidor unificado persistente (`michi serve`)**: daemon TCP multi-cliente sobre Postgres v3 wire protocol conectado de punta a punta a SQL persistente sobre LSM/WAL + MVCC/SSI, transacciones `BEGIN/COMMIT/ROLLBACK` en wire, autenticación y endpoints HTTP `/health` + `/metrics`. *(cerrado — RFC-0018)*
 - **S31** **Almacenamiento desagregado y drivers**: separación compute/page-server sobre TCP + driver cliente ligero con *prepared statements* y *pooling*. *(cerrado — RFC-0019)*
-- **S32** **Soak & Chaos operativo + `v2.0.0`**: tráfico SQL/pgwire concurrente multi-proceso con *rolling restarts*, auditoría integral y cierre de release `v2.0.0`. *(RFC-0020 propuesto)*
-- *Cierre visible*: cliente real (`psql` / C-ABI / driver) ejecutando transacciones ACID contra un daemon `michi serve` durable bajo fallas inyectadas.
+- **S32** **Soak & Chaos operativo + CI/CD + `v2.0.0`**: `michi soak` multi-worker con *rolling restarts*, 0 pérdidas, linealizable, matriz CI completa de 33 checks en GitHub Actions + workflow `release.yml` con auto-tag/release y tag **`v2.0.0`**. *(cerrado — RFC-0020)*
+- *Cierre visible*: `michi soak --seed 42 --rounds 5 --workers 4` → `lost=0 corrupted=0 rollback_leaks=0 linearizable=true status: OK`.
 
 ## Escala
 

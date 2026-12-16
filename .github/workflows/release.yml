@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to create after all CI checks pass (e.g. v2.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  gate-and-release:
+    name: Full CI Gate, Auto-Tag & GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verify zero third-party dependencies
+        run: |
+          test "$(grep -c '^source = ' Cargo.lock || true)" -eq 0
+          cargo tree --prefix none | awk '{print $1}' | sort -u | grep -v '^michi-' && exit 1 || true
+
+      - name: Run full workspace test suite (warnings as errors)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --workspace
+
+      - name: Build release artifacts
+        run: |
+          cargo build --release -p michi-cli --bin michi
+          cargo build --release -p michi-embed
+
+      - name: Run full verification gate before release
+        run: |
+          set -euo pipefail
+          BIN="./target/release/michi"
+          $BIN verify --seed 42
+          $BIN bench crash --seed 42 --kills 1000
+          $BIN txn --verify --seed 42 --cases 100
+          $BIN bench sql --seed 42
+          $BIN raft --chaos --seed 42 --seeds 100
+          $BIN chaos --nodes 3 --seed 42
+          $BIN jit --seed 42 --exprs 100000
+          $BIN htap --seed 42
+          $BIN security --seed 42
+          $BIN doctor --seed 42
+          $BIN nostd --seed 42
+          $BIN epaxos --seed 42
+          $BIN rmi --seed 42
+          $BIN embed --seed 42
+          $BIN serve --selftest --seed 42
+          $BIN disagg --seed 42
+          $BIN soak --seed 42 --rounds 5 --workers 4
+
+      - name: Package release artifacts and checksums
+        run: |
+          mkdir -p dist
+          cp target/release/michi dist/michi-linux-x86_64
+          cp target/release/libmichi_embed.a dist/libmichi_embed-linux-x86_64.a
+          cp include/michi.h dist/michi.h
+          cp /tmp/michi-nostd-build/michi-nostd-static dist/michi-nostd-static-linux-x86_64
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Resolve and optionally create tag on workflow_dispatch
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+            git config user.name "omarPVP123131"
+            git config user.email "119919033+omarPVP123131@users.noreply.github.com"
+            if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+              git tag -a "$TAG" -m "Release $TAG"
+              git push origin "$TAG"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "name=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "Michi DB $TAG" \
+              --generate-notes
+          fi

@@ -1,6 +1,6 @@
 # RFC-0020: Soak & Chaos Operativo Multi-Proceso y Cierre de Release `v2.0.0` (`michi-cli`) — S32
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S32 (cierre de **Ciclo G · S27–S32** y release **`v2.0.0`**)
 - **Crate(s)**: `michi-cli`
 - **Autor**: omarPVP123131
