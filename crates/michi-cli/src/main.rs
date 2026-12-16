@@ -1,4 +1,5 @@
 mod chaos;
+mod ha;
 
 use std::io::{self, BufRead, Write};
 
@@ -11,8 +12,9 @@ use michi_raft::{
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
 use michi_sql::{
-    highlight_ansi, selftest_disagg, selftest_full_sql, selftest_pgwire, selftest_serve,
-    selftest_soak, selftest_sql, selftest_sql_bench, start_server, ServerConfig, Session,
+    highlight_ansi, selftest_auth, selftest_disagg, selftest_full_sql, selftest_pgwire,
+    selftest_serve, selftest_serve_relational, selftest_serve_scram_rbac, selftest_soak,
+    selftest_sql, selftest_sql_bench, start_server, ServerConfig, Session,
 };
 use michi_storage::{
     run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, selftest_rmi, selftest_security,
@@ -68,9 +70,11 @@ fn main() {
         "serve" => run_serve(&args),
         "disagg" => run_disagg(&args),
         "soak" => run_soak(&args),
+        "ha" => run_ha(&args),
+        "auth" => run_auth(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>] | serve [--selftest] [--db <path>] [--listen <addr>] [--http <addr>] [--password <pw>] | disagg [--seed <u64>] | soak [--seed <u64>] [--rounds <u64>] [--workers <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql|report | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>] | embed [--seed <u64>] | serve [--selftest|--rel-selftest] [--db <path>] [--listen <addr>] [--http <addr>] [--password <pw>] | disagg [--seed <u64>] | soak [--seed <u64>] [--rounds <u64>] [--workers <u64>] | ha [--seed <u64>] | auth [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -209,6 +213,10 @@ fn run_lsm(args: &[String]) {
 
 fn run_bench(args: &[String]) {
     let sub = args.get(1).map(String::as_str).unwrap_or("");
+    if sub == "report" {
+        run_bench_report(args);
+        return;
+    }
     if sub == "sql" {
         let seed = flag(args, "--seed", 42);
         let report = selftest_sql_bench(seed);
@@ -1044,6 +1052,23 @@ fn run_embed(args: &[String]) {
 }
 
 fn run_serve(args: &[String]) {
+    if args.iter().any(|a| a == "--rel-selftest") {
+        let seed = flag(args, "--seed", 42);
+        match selftest_serve_relational(seed) {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("relational serve selftest failed: {}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--selftest") {
         let seed = flag(args, "--seed", 42);
         match selftest_serve(seed) {
@@ -1067,6 +1092,7 @@ fn run_serve(args: &[String]) {
         http_addr: flag_str(args, "--http").unwrap_or_else(|| "127.0.0.1:9090".to_string()),
         db_path: flag_str(args, "--db"),
         password: flag_str(args, "--password"),
+        rbac: None,
     };
     match start_server(cfg) {
         Ok(handle) => {
@@ -1119,6 +1145,94 @@ fn run_soak(args: &[String]) {
             eprintln!("soak selftest failed: {}", error);
             std::process::exit(1);
         }
+    }
+}
+
+fn run_ha(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    match ha::selftest_ha(seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("ha selftest failed: {}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_auth(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let rep = selftest_auth(seed);
+    let tcp_ok = selftest_serve_scram_rbac(seed).unwrap_or(false);
+    let ok = rep.is_ok() && tcp_ok;
+    println!(
+        "seed={} rfc_vectors={} scram_mutual_ok={} bad_pw_rejected={} rbac_enforced={} tcp_scram_rbac_ok={}",
+        rep.seed, rep.rfc_vectors, rep.scram_mutual_ok, rep.bad_pw_rejected, rep.rbac_enforced, tcp_ok
+    );
+    println!("status: {}", if ok { "OK" } else { "FAIL" });
+    if !ok {
+        std::process::exit(1);
+    }
+}
+
+fn run_bench_report(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let jit = selftest_jit(seed, 100_000).expect("jit bench");
+    let htap = selftest_htap(seed).expect("htap bench");
+    let rmi = selftest_rmi(seed).expect("rmi bench");
+    let sql = selftest_sql_bench(seed);
+    let soak = selftest_soak(seed, 3, 4).expect("soak bench");
+
+    let mut lsm_dir = std::env::temp_dir();
+    lsm_dir.push(format!("michi-bench-lsm-{}-{}", std::process::id(), seed));
+    let _ = std::fs::remove_dir_all(&lsm_dir);
+    let lsm_start = std::time::Instant::now();
+    let lsm_rep = selftest_lsm(&lsm_dir, seed, 2_000).expect("lsm bench");
+    let lsm_ms = lsm_start.elapsed().as_secs_f64() * 1000.0;
+    let lsm_ops_sec = (2_000.0 / (lsm_ms / 1000.0).max(1e-6)) as u64;
+    let _ = std::fs::remove_dir_all(&lsm_dir);
+
+    println!("# Michi DB Benchmark Report (seed={})", seed);
+    println!("| Subsystem | Workload | Verified Metric |");
+    println!("|---|---|---|");
+    println!(
+        "| LSM Durable OLTP | 2,000 WAL+SST ops | {} ops/s ({:.1} ms, bloom_skips={}) |",
+        lsm_ops_sec, lsm_ms, lsm_rep.bloom_skips
+    );
+    println!(
+        "| x86-64 W^X JIT | 100,000 expressions | {:.2}x speedup (interp={}us vs jit={}us, mismatches={}) |",
+        jit.speedup_x, jit.interp_us, jit.jit_us, jit.mismatches
+    );
+    println!(
+        "| HTAP Columnar + HNSW | 1,020 rows + 300 vecs | EF {:.2}x, Dict {:.2}x, LZ {:.2}x, HNSW recall@5={:.3} |",
+        htap.ef_ratio, htap.dict_ratio, htap.lz_ratio, htap.hnsw_recall5
+    );
+    println!(
+        "| RMI Learned Index | 50,000 keys × 3 dists | {:.2}x fewer cmps ({:.2} vs {:.2}, mismatches={}) |",
+        rmi.cmp_reduction, rmi.rmi_avg_cmps, rmi.bsearch_avg_cmps, rmi.mismatches
+    );
+    println!(
+        "| SQL YCSB + TPC-C | Vectorized + Opt | ok={} |",
+        sql.is_ok()
+    );
+    println!(
+        "| Unified Server Soak | 3 restarts × 4 workers | committed={} lost={} corrupted={} linearizable={} |",
+        soak.committed_txns, soak.lost, soak.corrupted, soak.linearizable
+    );
+    let ok = jit.is_ok()
+        && htap.is_ok()
+        && rmi.is_ok()
+        && sql.is_ok()
+        && soak.is_ok()
+        && lsm_rep.is_ok();
+    println!("status: {}", if ok { "OK" } else { "FAIL" });
+    if !ok {
+        std::process::exit(1);
     }
 }
 
