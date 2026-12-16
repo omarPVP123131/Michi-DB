@@ -22,6 +22,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi raft --membership` | Joint Consensus (`3→5→3`), Learners, Witnesses y self-removal | `--seed <u64>` |
 | `michi chaos` | Clúster real TCP + `WalRaftStore` + ChaCha20-Poly1305 + Gossip + anti-entropy | `--nodes <u64>` `--seed <u64>` |
 | `michi shard` | Sharding rango/hash, split/merge, rebalanceo, 2PC/Percolator/HLC/GSI y geo/CRDTs/Escrow | `--seed <u64>` `--ops <u64>` `--txns` `--geo` |
+| `michi jit` | Compilador JIT x86-64 propio (W^X) + verificación diferencial de 100k expresiones | `--seed <u64>` `--exprs <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 

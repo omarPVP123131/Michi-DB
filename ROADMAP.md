@@ -38,7 +38,8 @@ michi-sql           → michi-txn, michi-rng, michi-wal
 michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
 michi-shard         → michi-core, michi-rng, michi-wal
-michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft, michi-shard   [único binario]
+michi-codegen       → michi-rng
+michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft, michi-shard, michi-codegen   [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -60,7 +61,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 13 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 14 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -118,7 +119,7 @@ Actualmente existen 13 crates. Los crates aún no creados se agregan con `member
 
 ### Ciclo F · Motores y verificación
 
-- **S22** Codegen x86-64 propio (instruction selection + register allocation) verificado contra el intérprete en 100k expresiones.
+- **S22** Codegen x86-64 propio (instruction selection + register allocation) verificado contra el intérprete en 100k expresiones. *(cerrado — RFC-0010)*
 - **S23** Motor columnar + Elias-Fano/LZ4-like/dictionary + índices invertido/R-tree/HNSW → HTAP.
 - **S24** Cifrado en reposo, deduplicación, snapshots incrementales, PITR, scrub continuo y cadenas tamper-evident.
 - **S25** Model checker con reducción de orden parcial, spec TLA+-like ejecutable, fuzzer propio, replay de bugs, `doctor`, `ui`, métricas y tracing distribuido.

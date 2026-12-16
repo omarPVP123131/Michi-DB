@@ -1,6 +1,6 @@
 # RFC-0010: Codegen JIT x86-64 Propio para Expresiones (`michi-codegen`) — S22
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S22 (Inicio de **Ciclo F · Motores y verificación**)
 - **Crate(s)**: `michi-codegen` (nuevo), `michi-cli`
 - **Autor**: omarPVP123131
