@@ -1,6 +1,6 @@
 # RFC-0016: Índices Aprendidos (RMI — Recursive Model Index) sobre SSTables (`michi-storage`) — S28
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S28 (Ciclo G · Lo inagotable y camino a producción)
 - **Crate(s)**: `michi-storage`, `michi-cli`
 - **Autor**: omarPVP123131

@@ -130,8 +130,8 @@ Actualmente existen 15 crates (roadmap S1–S26 completo). Jamás se añade una 
 ### Ciclo G · Lo inagotable y camino a producción (S27–S32)
 
 - **S27** **EPaxos (consenso 1-RTT sin líder)**: instancias por réplica, grafo de dependencias `(deps, seq)`, *fast-path* 1-RTT sin líder, *slow-path* ante conflictos y ejecución por SCC (Tarjan) verificada con `michi-verify`. *(cerrado — RFC-0015)*
-- **S28** **Índices aprendidos (RMI)**: Recursive Model Index de 2 niveles con cotas exactas `[min_err, max_err]` sobre SSTables ordenadas, comparado en latencia y comparaciones contra búsqueda binaria e índice *sparse*. *(RFC-0016 propuesto)*
-- **S29** **Modo embebido C-ABI + Spec pública de formatos en disco**: biblioteca embebida con `include/michi.h` verificada con cliente real compilado en C (`gcc`) + especificación formal `docs/disk-format-spec.md` (`MCHI`, `MSST`, `MMAN`, `MNET`, `MENC`) con vectores de bytes.
+- **S28** **Índices aprendidos (RMI)**: Recursive Model Index de 2 niveles con cotas exactas `[min_err, max_err]` sobre SSTables ordenadas, comparado en latencia y comparaciones contra búsqueda binaria e índice *sparse*. *(cerrado — RFC-0016)*
+- **S29** **Modo embebido C-ABI + Spec pública de formatos en disco**: biblioteca embebida con `include/michi.h` verificada con cliente real compilado en C (`gcc`) + especificación formal `docs/disk-format-spec.md` (`MCHI`, `MSST`, `MMAN`, `MNET`, `MENC`) con vectores de bytes. *(RFC-0017 propuesto)*
 - **S30** **Servidor unificado persistente (`michi serve`)**: daemon TCP multi-cliente sobre Postgres v3 wire protocol conectado de punta a punta a SQL persistente sobre LSM/WAL + MVCC/SSI, transacciones `BEGIN/COMMIT/ROLLBACK` en wire, autenticación y endpoints HTTP `/health` + `/metrics`.
 - **S31** **Almacenamiento desagregado y drivers**: separación compute/page-server sobre `MNET` + driver cliente ligero con *prepared statements* y *pooling*.
 - **S32** **Soak & Chaos operativo + `v2.0.0`**: tráfico SQL/pgwire concurrente multi-proceso con kills, particiones, corrupción de disco, *rolling upgrades* y cierre de release `v2.0.0`.

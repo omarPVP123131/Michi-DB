@@ -1,9 +1,9 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S27** (inicio de **Ciclo G** — **RFC-0015 Implemented**)
-- Seed del último fallo: ninguno (**163 tests verdes**, 0 warnings, 0 crates externos)
-- Siguiente slice: **S28 (Ciclo G · S27–S32)** — **Índices aprendidos (RMI)** sobre SSTables: **RFC-0016 propuesto** en `rfcs/0016-s28-learned-indexes-rmi.md`
-- Entrada de S28: S27 verde + aprobación de `rfcs/0016-s28-learned-indexes-rmi.md`
+- Último slice cerrado: **S28** (**Ciclo G** — **RFC-0016 Implemented**)
+- Seed del último fallo: ninguno (**165 tests verdes**, 0 warnings, 0 crates externos)
+- Siguiente slice: **S29 (Ciclo G · S27–S32)** — **Modo embebido C-ABI (`include/michi.h`) + Spec formal pública de formatos en disco**: **RFC-0017 propuesto** en `rfcs/0017-s29-embedded-c-abi-and-disk-spec.md`
+- Entrada de S29: S28 verde + aprobación de `rfcs/0017-s29-embedded-c-abi-and-disk-spec.md`
 
 ## Remotos y respaldos
 
@@ -41,5 +41,5 @@ Workspace con **15 crates** (licencia dual `MIT OR Apache-2.0`): `michi-core`, `
 
 ## Notas
 
-- **Regla 8 (RFC-first)**: RFC-0001..0015 (`Implemented`), RFC-0016 (`Proposed` para S28).
+- **Regla 8 (RFC-first)**: RFC-0001..0016 (`Implemented`), RFC-0017 (`Proposed` para S29).
 - **Drive siempre**: al cerrar cada slice se sube `.git` a `/michi-db/michi-db-git.tar.gz`.
