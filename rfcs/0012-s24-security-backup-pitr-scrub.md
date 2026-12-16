@@ -1,6 +1,6 @@
 # RFC-0012: Cifrado en Reposo, Deduplicación, Snapshots Incrementales, PITR, Scrub Continuo y Cadenas Tamper-Evident (`michi-storage`) — S24
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S24 (Ciclo F · Motores y verificación)
 - **Crate(s)**: `michi-storage`, `michi-cli`
 - **Autor**: omarPVP123131
