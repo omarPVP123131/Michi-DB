@@ -1,0 +1,8 @@
+[package]
+name = "michi-nostd"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Kernel-mode no_std KV engine, custom mmap allocator, raw Linux x86-64 syscalls and static libc-free binary for michi-db"
+
+[dependencies]

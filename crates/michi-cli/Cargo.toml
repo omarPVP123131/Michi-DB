@@ -13,6 +13,7 @@ path = "src/main.rs"
 michi-codegen = { path = "../michi-codegen" }
 michi-core = { path = "../michi-core" }
 michi-net = { path = "../michi-net" }
+michi-nostd = { path = "../michi-nostd" }
 michi-raft = { path = "../michi-raft" }
 michi-rng = { path = "../michi-rng" }
 michi-shard = { path = "../michi-shard" }

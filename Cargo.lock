@@ -9,6 +9,7 @@ dependencies = [
  "michi-codegen",
  "michi-core",
  "michi-net",
+ "michi-nostd",
  "michi-raft",
  "michi-rng",
  "michi-shard",
@@ -41,6 +42,10 @@ dependencies = [
  "michi-traits",
  "michi-wal",
 ]
+
+[[package]]
+name = "michi-nostd"
+version = "0.1.0"
 
 [[package]]
 name = "michi-raft"

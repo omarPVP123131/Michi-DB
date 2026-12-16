@@ -4,6 +4,7 @@ use std::io::{self, BufRead, Write};
 
 use michi_codegen::selftest_jit;
 use michi_net::selftest_net;
+use michi_nostd::run_workload_trace as nostd_run_workload_trace;
 use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
@@ -57,9 +58,10 @@ fn main() {
         "security" => run_security(&args),
         "doctor" => run_doctor(&args),
         "ui" => run_ui(&args),
+        "nostd" => run_nostd(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -737,6 +739,191 @@ fn run_ui(args: &[String]) {
 
     print!("{}", render_ui_snapshot(&metrics, &tracer, trace_id, seed));
     println!("status: OK");
+}
+
+fn parse_nostd_history(text: &str) -> Result<(Vec<Event>, bool), String> {
+    let mut history = Vec::new();
+    let mut summary_ok = false;
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.is_empty() {
+            continue;
+        }
+        if parts[0] == "NOSTD_SUMMARY" {
+            summary_ok =
+                line.contains("replay_ok=true") && line.contains("alloc_reuse=true");
+            continue;
+        }
+        if parts.len() < 3 {
+            return Err(format!("malformed nostd trace line: {}", line));
+        }
+        let id: u64 = parts[1]
+            .parse()
+            .map_err(|_| format!("invalid op id in line: {}", line))?;
+        match (parts[0], parts[2]) {
+            ("I", "PUT") if parts.len() == 5 => {
+                history.push(Event::invoke(
+                    id,
+                    Op::Put(parts[3].as_bytes().to_vec(), parts[4].as_bytes().to_vec()),
+                ));
+            }
+            ("R", "PUT") => {
+                history.push(Event::respond(id, Reply::Put));
+            }
+            ("I", "GET") if parts.len() == 4 => {
+                history.push(Event::invoke(id, Op::Get(parts[3].as_bytes().to_vec())));
+            }
+            ("R", "GET") if parts.len() == 4 => {
+                let v = if parts[3] == "NONE" {
+                    None
+                } else {
+                    Some(parts[3].as_bytes().to_vec())
+                };
+                history.push(Event::respond(id, Reply::Get(v)));
+            }
+            _ => return Err(format!("unrecognized nostd trace line: {}", line)),
+        }
+    }
+    Ok((history, summary_ok))
+}
+
+fn run_nostd(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let ops = 40usize;
+    let wal_path = format!("/tmp/michi-nostd-cli-{}.wal\0", std::process::id());
+    let (trace_bytes, lib_replay_ok) =
+        match nostd_run_workload_trace(seed, ops, Some(wal_path.as_bytes())) {
+            Ok(res) => res,
+            Err(rc) => {
+                eprintln!("nostd workload failed with errno {}", rc);
+                std::process::exit(1);
+            }
+        };
+    let _ = michi_nostd::sys::sys_unlink(wal_path.as_bytes());
+    let lib_text = String::from_utf8_lossy(trace_bytes.as_slice());
+    let (lib_history, _) = match parse_nostd_history(&lib_text) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    let lib_linearizable = check_kv(&lib_history).is_linearizable();
+
+    let build_dir = std::path::PathBuf::from("/tmp/michi-nostd-build");
+    let _ = std::fs::create_dir_all(&build_dir);
+    let rlib_path = build_dir.join("libmichi_nostd.rlib");
+    let elf_path = build_dir.join("michi-nostd-static");
+
+    let crate_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../michi-nostd/src");
+    let lib_rs = crate_dir.join("lib.rs");
+    let bin_rs = crate_dir.join("bin_static.rs");
+
+    let st1 = std::process::Command::new("rustc")
+        .args([
+            "--edition",
+            "2021",
+            "--crate-name",
+            "michi_nostd",
+            "--crate-type",
+            "rlib",
+            "-O",
+            "-C",
+            "panic=abort",
+            "-C",
+            "relocation-model=static",
+        ])
+        .arg(&lib_rs)
+        .arg("-o")
+        .arg(&rlib_path)
+        .status();
+
+    let extern_arg = format!("michi_nostd={}", rlib_path.display());
+    let st2 = st1.ok().filter(|s| s.success()).and_then(|_| {
+        std::process::Command::new("rustc")
+            .args([
+                "--edition",
+                "2021",
+                "--crate-type",
+                "bin",
+                "-O",
+                "-C",
+                "panic=abort",
+                "-C",
+                "strip=symbols",
+                "-C",
+                "relocation-model=static",
+                "-C",
+                "link-arg=-nostdlib",
+                "-C",
+                "link-arg=-static",
+                "-C",
+                "link-arg=-no-pie",
+                "-C",
+                "link-arg=-Wl,--gc-sections",
+                "--extern",
+            ])
+            .arg(&extern_arg)
+            .arg(&bin_rs)
+            .arg("-o")
+            .arg(&elf_path)
+            .status()
+            .ok()
+    });
+
+    let static_built = st2.map(|s| s.success()).unwrap_or(false);
+    let elf_bytes = std::fs::metadata(&elf_path).map(|m| m.len()).unwrap_or(0);
+
+    let ldd_out = std::process::Command::new("ldd").arg(&elf_path).output();
+    let ldd_not_dynamic = match ldd_out {
+        Ok(out) => {
+            let combined = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            combined.contains("not a dynamic executable")
+        }
+        Err(_) => false,
+    };
+
+    let (elf_replay_ok, elf_linearizable) = if static_built {
+        match std::process::Command::new(&elf_path).output() {
+            Ok(out) if out.status.success() => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                match parse_nostd_history(&text) {
+                    Ok((hist, sum_ok)) => (sum_ok, check_kv(&hist).is_linearizable()),
+                    Err(_) => (false, false),
+                }
+            }
+            _ => (false, false),
+        }
+    } else {
+        (false, false)
+    };
+
+    let ok = lib_replay_ok
+        && lib_linearizable
+        && static_built
+        && ldd_not_dynamic
+        && elf_replay_ok
+        && elf_linearizable;
+    println!(
+        "seed={} ops={} lib_replay_ok={} lib_linearizable={} static_elf_bytes={} ldd_not_dynamic={} elf_replay_ok={} elf_linearizable={}",
+        seed,
+        ops,
+        lib_replay_ok,
+        lib_linearizable,
+        elf_bytes,
+        ldd_not_dynamic,
+        elf_replay_ok,
+        elf_linearizable
+    );
+    println!("status: {}", if ok { "OK" } else { "FAIL" });
+    if !ok {
+        std::process::exit(1);
+    }
 }
 
 fn flag_str(args: &[String], name: &str) -> Option<String> {
