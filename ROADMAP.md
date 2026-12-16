@@ -111,7 +111,7 @@ Actualmente existen 13 crates. Los crates aún no creados se agregan con `member
 
 - **S17** Sharding rango/hash + split/merge en caliente + rebalanceo online. *(cerrado — RFC-0005)*
 - **S18** 2PC + Percolator + HLC + global secondary indexes + quórums flexibles. *(cerrado — RFC-0006)*
-- **S19** Geo-particionamiento, follower reads, multi-región y escrow/CRDTs.
+- **S19** Geo-particionamiento, follower reads, multi-región y escrow/CRDTs. *(cerrado — RFC-0007)*
 - **S20** SQL completo: binder, catálogo, tipos numéricos exactos, CTEs, window functions, UDFs, DDL y migraciones.
 - **S21** Optimizador por costos con histogramas y sketches propios, ejecución vectorizada, `EXPLAIN (ANALYZE, TRACE)`, wire protocol propio (+ Postgres), import/export y YCSB/TPC-C propios.
 - *Cierre visible*: `psql` se conecta y TPC-C es correcto.

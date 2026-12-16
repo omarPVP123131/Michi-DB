@@ -1,6 +1,6 @@
 # RFC-0007: Geo-Particionamiento, Follower Reads, Multi-Región y Escrow/CRDTs (`michi-shard`) — S19
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S19 (Ciclo E · Escala y lenguaje completo)
 - **Crate(s)**: `michi-shard`, `michi-cli`
 - **Autor**: Omar Palomares
