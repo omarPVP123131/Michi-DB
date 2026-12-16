@@ -11,7 +11,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi wal` | Selftest de syscalls crudos `asm!`, `fsync`, `mmap` y SSE2 | `--render` (regenera golden `format-v1.txt`) |
 | `michi storage` | WAL + group commit + SkipList/MemTable + replay con cola partida | `--seed <u64>` `--ops <u64>` |
 | `michi lsm` | Árbol LSM multinivel (SSTables, Bloom, compaction, reapertura) | `--seed <u64>` `--ops <u64>` |
-| `michi bench crash` | 10.000 kills por inyección de syscalls + 200 bit-flips | `--seed <u64>` `--kills <u64>` |
+| `michi bench` | `crash`: 10.000 kills + 200 bit-flips · `sql`: optimizador, vectorizado, CSV, YCSB y TPC-C | `crash\|sql` `--seed <u64>` `--kills <u64>` |
 | `michi txn` | Suite SI durable con invariante de transferencias | `--seed <u64>` `--txns <u64>` |
 | `michi txn --ssi` | Suite SSI (write skew, RO anomaly, deadlocks, `AS OF`, GC) | `--seed <u64>` `--txns <u64>` |
 | `michi txn --verify` | Contraste formal SI vs SSI en historias concurrentes aleatorias | `--seed <u64>` `--cases <u64>` |

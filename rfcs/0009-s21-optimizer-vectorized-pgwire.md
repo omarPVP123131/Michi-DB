@@ -1,6 +1,6 @@
 # RFC-0009: Optimizador por Costos, Ejecución Vectorizada, Wire Protocol Postgres y YCSB/TPC-C (`michi-sql`) — S21
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S21 (Cierre de **Ciclo E · Escala y lenguaje completo**)
 - **Crate(s)**: `michi-sql`, `michi-cli`
 - **Autor**: omarPVP123131

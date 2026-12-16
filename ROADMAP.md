@@ -34,7 +34,7 @@ michi-traits        → michi-core
 michi-sim           → michi-core, michi-rng, michi-traits
 michi-storage       → michi-rng, michi-wal
 michi-txn           → michi-rng, michi-wal, michi-verify
-michi-sql           → michi-txn
+michi-sql           → michi-txn, michi-rng, michi-wal
 michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
 michi-shard         → michi-core, michi-rng, michi-wal
@@ -107,14 +107,14 @@ Actualmente existen 13 crates. Los crates aún no creados se agregan con `member
 - **S16** Procesos reales: gossip sin DNS, failure detector phi-accrual, ChaCha20-Poly1305 con claves rotadas, Merkle anti-entropy, hinted handoff y read repair. *(cerrado — RFC-0004)*
 - *Cierre visible*: `michi chaos --nodes 3 --seed 42` → cero violaciones, linealizable, cifrado y reproducible.
 
-### Ciclo E · Escala y lenguaje completo
+### Ciclo E · Escala y lenguaje completo *(cerrado)*
 
 - **S17** Sharding rango/hash + split/merge en caliente + rebalanceo online. *(cerrado — RFC-0005)*
 - **S18** 2PC + Percolator + HLC + global secondary indexes + quórums flexibles. *(cerrado — RFC-0006)*
 - **S19** Geo-particionamiento, follower reads, multi-región y escrow/CRDTs. *(cerrado — RFC-0007)*
 - **S20** SQL completo: binder, catálogo, tipos numéricos exactos, CTEs, window functions, UDFs, DDL y migraciones. *(cerrado — RFC-0008)*
-- **S21** Optimizador por costos con histogramas y sketches propios, ejecución vectorizada, `EXPLAIN (ANALYZE, TRACE)`, wire protocol propio (+ Postgres), import/export y YCSB/TPC-C propios.
-- *Cierre visible*: `psql` se conecta y TPC-C es correcto.
+- **S21** Optimizador por costos con histogramas y sketches propios, ejecución vectorizada, `EXPLAIN (ANALYZE, TRACE)`, wire protocol propio (+ Postgres), import/export y YCSB/TPC-C propios. *(cerrado — RFC-0009)*
+- *Cierre visible*: `michi shell --pgwire-test` y `michi bench sql --seed 42` con TPC-C correcto y `status: OK`.
 
 ### Ciclo F · Motores y verificación
 
