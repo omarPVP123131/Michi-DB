@@ -11,7 +11,8 @@ use michi_sql::{
     highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_sql, selftest_sql_bench, Session,
 };
 use michi_storage::{
-    run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, CrashBenchConfig,
+    run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, selftest_security,
+    CrashBenchConfig,
 };
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
@@ -52,9 +53,10 @@ fn main() {
         "shard" => run_shard(&args),
         "jit" => run_jit(&args),
         "htap" => run_htap(&args),
+        "security" => run_security(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -573,6 +575,23 @@ fn run_htap(args: &[String]) {
         }
         Err(error) => {
             eprintln!("htap selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_security(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    match selftest_security(seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("security selftest failed: {:?}", error);
             std::process::exit(1);
         }
     }
