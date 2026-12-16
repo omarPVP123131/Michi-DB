@@ -6,7 +6,7 @@ use michi_net::selftest_net;
 use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
 use michi_sim::Sim;
-use michi_sql::{highlight_ansi, selftest_sql, Session};
+use michi_sql::{highlight_ansi, selftest_full_sql, selftest_sql, Session};
 use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
@@ -264,6 +264,22 @@ fn run_txn(args: &[String]) {
 }
 
 fn run_shell(args: &[String]) {
+    if args.iter().any(|a| a == "--sql-full") {
+        match selftest_full_sql() {
+            Ok(report) => {
+                print!("{}", report.render());
+                println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+                if !report.is_ok() {
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("full sql selftest failed: {:?}", error);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--demo") {
         let mut path = std::env::temp_dir();
         path.push(format!("michi-sql-demo-{}.wal", std::process::id()));
