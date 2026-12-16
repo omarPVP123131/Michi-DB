@@ -26,25 +26,29 @@ Base de datos transaccional distribuida escrita completamente desde cero en **Ru
 - **Qué significan los tags (`v0.1.0`, `v1.0.0`)**: marcan hitos internos del [`ROADMAP.md`](ROADMAP.md) (Ciclo B: nodo durable LSM; Ciclo D: primer clúster Raft cifrado sobre TCP), no estabilidad de producción ni auditoría externa.
 - **Cómo se construye**: el desarrollo combina diseño dirigido por **RFCs (`rfcs/`)**, asistencia de IA para acelerar implementación e iteración, y verificación automatizada por oráculos deterministas. Ningún módulo se acepta sin `cargo test` en verde, cero dependencias externas y un comando reproducible por semilla (`--seed`).
 - **Qué está verificado hoy**:
-  - 0 crates externos (`cargo tree`), **159 tests automatizados** y compilación sin warnings.
-  - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), model checker con reducción de orden parcial (POR, 96,2% de poda), fuzzer guiado por cobertura + replay, 5 invariantes de Raft, inyección de fallas en syscalls, 2PC/Percolator con crash recovery, compilador JIT x86-64 (100k expresiones), motor columnar HTAP con índices especializados, cifrado/CDC/PITR/scrub en reposo y vectores oficiales RFC 8439 + FIPS 180-4.
+  - 0 crates externos (`cargo tree`), **161 tests automatizados** en **15 crates** y compilación sin warnings.
+  - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), model checker con reducción de orden parcial (POR, 96,2% de poda), fuzzer guiado por cobertura + replay, 5 invariantes de Raft, inyección de fallas en syscalls, 2PC/Percolator con crash recovery, compilador JIT x86-64 (100k expresiones), motor columnar HTAP con índices especializados, cifrado/CDC/PITR/scrub en reposo, binario estático `#![no_std]` sin `libc` (25 KB, `ldd` → `not a dynamic executable`) y vectores oficiales RFC 8439 + FIPS 180-4.
 - **Limitaciones honestas actuales**:
   - Las pruebas de clúster real corren en *loopback* sobre una sola máquina (sin despliegue multi-host físico ni *soak tests* de días).
   - La criptografía propia (`ChaCha20-Poly1305` y `SHA-256`) cumple vectores oficiales RFC 8439 / NIST FIPS 180-4 pero **no** ha pasado auditoría criptográfica independiente (ver [`SECURITY.md`](SECURITY.md)).
-  - Resta únicamente el cierre del roadmap: modo núcleo `#![no_std]` y binario estático sin `libc` (`S26`).
+  - El roadmap S1–S26 (Ciclos A–F) está cerrado; las extensiones de largo alcance viven en **Ciclo G** (`ROADMAP.md`).
 
 ---
 
-## Evidencia verificada (`v1.0.0` + Ciclo E + Ciclo F)
+## Evidencia verificada (S1–S26 · Ciclos A–F completos)
 
 | Prueba | Comando | Resultado verificado |
 |---|---|---|
-| Suite completa | `cargo test` | **159 tests verdes**, 0 warnings, 0 crates externos |
+| Suite completa | `cargo test` | **161 tests verdes**, 15 crates, 0 warnings, 0 crates externos |
 | Crash & corrupción (10.000 kills) | `michi bench crash --seed 42` | **0 pérdidas, 0 lecturas corruptas**, 200/200 bit-flips detectados |
 | Contraste formal SI vs SSI | `michi txn --verify --seed 42 --cases 200` | SI: **50 violaciones** (ce=2) · SSI: **0 violaciones** |
 | Caos Raft (1.000 semillas) | `michi raft --chaos --seed 42 --seeds 1000` | **350.000 ticks**, 831k RPCs, **0 violaciones**, 1000/1000 linealizable |
 | Clúster TCP real cifrado | `michi chaos --nodes 3 --seed 42` | **0 violaciones**, linealizable, rotación de claves, kill + partición |
-| Criptografía RFC 8439 | `cargo test -p michi-net` | Vectores oficiales Poly1305 y AEAD *sunscreen* exactos |
+| JIT x86-64 propio (W^X) | `michi jit --seed 42 --exprs 100000` | **0 discrepancias**, 9 spills, **~12x speedup**, `wx_enforced=true` |
+| Motor columnar HTAP + índices | `michi htap --seed 42` | Elias-Fano 2,8x · Dict 99,3x · LZ 19,7x · R-tree 0 errores · HNSW recall@5 **1.000** |
+| Seguridad, CDC, PITR y scrub | `michi security --seed 42` | SHA-256 NIST · rotación KEK/DEK · dedup 2,61x · PITR 5/5 · bit-rot 3/3 · tamper 3/3 |
+| Model checker POR + fuzzer | `michi doctor --seed 42` | **96,2% reducción POR** (7.614 → 288) · mutante atrapado · bug minimizado y replayed |
+| Binario estático `#![no_std]` | `michi nostd --seed 42` | ELF **25 KB** sin `libc` (`not a dynamic executable`) · **linealizable** por S2 |
 
 ---
 
@@ -111,6 +115,7 @@ michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
 michi-shard         → michi-core, michi-rng, michi-wal
 michi-codegen       → michi-rng
+michi-nostd         (sin dependencias · #![no_std])
 michi-cli           → [único binario: michi]
 ```
 
@@ -129,6 +134,7 @@ michi-cli           → [único binario: michi]
 | `michi-raft` | Consenso Raft, `WalRaftStore`, snapshots, `ReadIndex`/leases, Joint Consensus, Learners, Witnesses, chaos sim |
 | `michi-shard` | Sharding por rango/hash, split/merge, rebalanceo, HLC, Percolator 2PC, GSI, geo/CRDTs y Escrow |
 | `michi-codegen` | Compilador JIT x86-64 propio (System V ABI, W^X `mmap`/`mprotect`, register allocation + spilling) |
+| `michi-nostd` | Modo núcleo `#![no_std]` (solo `core`), allocator `mmap` propio, syscalls crudos y ELF estático sin `libc` |
 | `michi-cli` | Binario único `michi` y orquestador de clúster real `michi chaos` |
 
 ---

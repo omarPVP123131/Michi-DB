@@ -1,6 +1,6 @@
 # RFC-0014: Modo Núcleo `#![no_std]`, Allocator Propio, Syscalls Crudos y Binario Estático sin libc (`michi-nostd`) — S26
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S26 (cierre de **Ciclo F · Motores y verificación**)
 - **Crate(s)**: `michi-nostd` (nuevo), `michi-cli`
 - **Autor**: omarPVP123131

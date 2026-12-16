@@ -39,7 +39,8 @@ michi-net           → michi-core, michi-rng, michi-traits, michi-wal
 michi-raft          → michi-core, michi-rng, michi-traits, michi-wal, michi-verify
 michi-shard         → michi-core, michi-rng, michi-wal
 michi-codegen       → michi-rng
-michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft, michi-shard, michi-codegen   [único binario]
+michi-nostd         (sin dependencias · #![no_std] · solo core)
+michi-cli           → michi-sim, michi-verify, michi-wal, michi-storage, michi-txn, michi-sql, michi-net, michi-raft, michi-shard, michi-codegen, michi-nostd   [único binario]
 ```
 
 Mapa de crates y dónde aterriza cada slice:
@@ -61,7 +62,7 @@ Mapa de crates y dónde aterriza cada slice:
 | `michi-nostd` | Modo núcleo, allocator propio, syscalls crudos | S26 |
 | `michi-cli` | **Único binario**, comandos `michi` | S1 en adelante |
 
-Actualmente existen 14 crates. Los crates aún no creados se agregan con `members = ["crates/*"]` sin tocar el manifiesto raíz. Cada slice nuevo entra en un crate existente o crea uno nuevo; jamás se añade una dependencia externa.
+Actualmente existen 15 crates (roadmap S1–S26 completo). Jamás se añade una dependencia externa.
 
 ## Reglas fijas
 
@@ -117,14 +118,14 @@ Actualmente existen 14 crates. Los crates aún no creados se agregan con `member
 - **S21** Optimizador por costos con histogramas y sketches propios, ejecución vectorizada, `EXPLAIN (ANALYZE, TRACE)`, wire protocol propio (+ Postgres), import/export y YCSB/TPC-C propios. *(cerrado — RFC-0009)*
 - *Cierre visible*: `michi shell --pgwire-test` y `michi bench sql --seed 42` con TPC-C correcto y `status: OK`.
 
-### Ciclo F · Motores y verificación
+### Ciclo F · Motores y verificación *(cerrado)*
 
 - **S22** Codegen x86-64 propio (instruction selection + register allocation) verificado contra el intérprete en 100k expresiones. *(cerrado — RFC-0010)*
 - **S23** Motor columnar + Elias-Fano/LZ4-like/dictionary + índices invertido/R-tree/HNSW → HTAP. *(cerrado — RFC-0011)*
 - **S24** Cifrado en reposo, deduplicación, snapshots incrementales, PITR, scrub continuo y cadenas tamper-evident. *(cerrado — RFC-0012)*
 - **S25** Model checker con reducción de orden parcial, spec TLA+-like ejecutable, fuzzer propio, replay de bugs, `doctor`, `ui`, métricas y tracing distribuido. *(cerrado — RFC-0013)*
-- **S26** Modo núcleo: `#![no_std]`, allocator propio, syscalls crudos y binario estático sin libc, con **el mismo `put` de S2** verificado por **el mismo checker**.
-- *Cierre visible*: `ldd` → «not a dynamic executable».
+- **S26** Modo núcleo: `#![no_std]`, allocator propio, syscalls crudos y binario estático sin libc, con **el mismo `put` de S2** verificado por **el mismo checker**. *(cerrado — RFC-0014)*
+- *Cierre visible*: `michi nostd --seed 42` y `ldd /tmp/michi-nostd-build/michi-nostd-static` → «not a dynamic executable» (25 KB).
 
 ### Ciclo G · Lo inagotable
 

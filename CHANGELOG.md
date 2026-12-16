@@ -2,10 +2,15 @@
 
 Todos los hitos relevantes de **Michi DB** ordenados por slice y versión.
 
-## [Unreleased]
+## [Unreleased] — Ciclos E y F completos (S17–S26 · 15 crates · 161 tests)
 
-- Documentación completa en `README.md` y `docs/`, licencias duales `MIT OR Apache-2.0`, `CONTRIBUTING.md`, `SECURITY.md` y CI de GitHub Actions.
-- **RFC-0005** propuesto para **S17** (`michi-shard`: sharding por rango/hash, split/merge y rebalanceo online).
+- **S26 (RFC-0014)**: crate `michi-nostd` (`#![no_std]`, solo `core`), allocator `mmap` con free-list por clases de tamaño, syscalls crudos x86-64, binario estático ELF de 25 KB sin `libc` (`ldd` → `not a dynamic executable`) y verificación linealizable con el mismo oráculo `michi-verify` de S2 (`michi nostd --seed 42`).
+- **S25 (RFC-0013)**: model checker con reducción de orden parcial (POR, 96,2% de poda) sobre spec TLA+-like (`RaftElectionSpec`), fuzzer guiado por cobertura + minimización + replay, `michi doctor`, `michi ui --snapshot`, métricas (`p50`/`p95`/`p99`) y tracing distribuido.
+- **S24 (RFC-0012)**: SHA-256 (FIPS 180-4), cifrado en reposo ChaCha20-Poly1305 con rotación KEK/DEK, deduplicación por contenido con CDC (`xxhash64`), snapshots incrementales, PITR exacto por LSN, `Scrubber` de *bit-rot* y `TamperEvidentChain` (`michi security --seed 42`).
+- **S23 (RFC-0011)**: motor columnar HTAP sincronizado desde `Lsm`, compresores propios Elias-Fano / LZ4-like / Dictionary+RLE e índices invertido BM25, R-tree 2D y HNSW vectorial (`michi htap --seed 42`).
+- **S22 (RFC-0010)**: crate `michi-codegen` — compilador JIT x86-64 propio con W^X (`mmap`/`mprotect`), register allocation + spilling y verificación diferencial de 100k expresiones (~12x speedup, `michi jit --seed 42`).
+- **S20–S21 (RFC-0008..0009)**: SQL relacional completo (`Decimal` exacto, catálogo, migraciones, `JOIN`, `GROUP BY`, CTEs, *window functions*, UDFs), optimizador por costos (HyperLogLog + histogramas), motor vectorizado `ColumnBatch`, `EXPLAIN (ANALYZE, TRACE)`, Postgres v3 wire protocol, CSV RFC 4180 y benchmarks YCSB/TPC-C.
+- **S17–S19 (RFC-0005..0007)**: crate `michi-shard` — sharding rango/hash, split/merge, rebalanceo BFS, HLC, Percolator 2PC, GSI, quórums flexibles, geo-particionamiento, *follower reads*, CRDTs (`PnCounter`/`LwwRegister`) y `EscrowQuota`.
 
 ## [v1.0.0] — 2026-12-15 (Ciclo D completo)
 
