@@ -1,6 +1,6 @@
 # RFC-0006: Transacciones Distribuidas Multi-Shard (2PC + Percolator + HLC + Índices Globales) — S18
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S18 (Ciclo E · Escala y lenguaje completo)
 - **Crate(s)**: `michi-shard`, `michi-cli`
 - **Autor**: Omar Palomares

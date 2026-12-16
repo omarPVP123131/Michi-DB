@@ -21,7 +21,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi raft --chaos` | Simulador determinista de caos Raft multi-semilla | `--seed <u64>` `--seeds <u64>` |
 | `michi raft --membership` | Joint Consensus (`3→5→3`), Learners, Witnesses y self-removal | `--seed <u64>` |
 | `michi chaos` | Clúster real TCP + `WalRaftStore` + ChaCha20-Poly1305 + Gossip + anti-entropy | `--nodes <u64>` `--seed <u64>` |
-| `michi shard` | Sharding rango/hash, split/merge en caliente y rebalanceo online (RF=3) | `--seed <u64>` `--ops <u64>` |
+| `michi shard` | Sharding rango/hash, split/merge, rebalanceo y 2PC/Percolator/HLC/GSI | `--seed <u64>` `--ops <u64>` `--txns` |
 
 ## Gramática SQL soportada (`michi shell`)
 
