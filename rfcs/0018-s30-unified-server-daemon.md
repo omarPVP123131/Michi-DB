@@ -1,6 +1,6 @@
 # RFC-0018: Servidor Unificado Persistente (`michi serve`) sobre Postgres v3 Wire Protocol + HTTP `/health` y `/metrics` — S30
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S30 (Ciclo G · Camino a producción)
 - **Crate(s)**: `michi-sql`, `michi-cli`
 - **Autor**: omarPVP123131
