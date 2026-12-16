@@ -38,7 +38,7 @@ jobs:
           cargo build --release -p michi-cli --bin michi
           cargo build --release -p michi-embed
 
-      - name: Run full end-to-end verification matrix (Ciclos A-G)
+      - name: E2E — Core, WAL, Storage & LSM (S1-S7)
         run: |
           set -euo pipefail
           BIN="./target/release/michi"
@@ -48,6 +48,11 @@ jobs:
           $BIN storage --seed 42 --ops 500
           $BIN lsm --seed 42 --ops 1200
           $BIN bench crash --seed 42 --kills 1000
+
+      - name: E2E — Transactions, SQL & PgWire (S8-S11, S20-S21)
+        run: |
+          set -euo pipefail
+          BIN="./target/release/michi"
           $BIN txn --seed 42 --txns 100
           $BIN txn --ssi --seed 42 --txns 100
           $BIN txn --verify --seed 42 --cases 100
@@ -55,6 +60,11 @@ jobs:
           $BIN shell --sql-full
           $BIN shell --pgwire-test
           $BIN bench sql --seed 42
+
+      - name: E2E — Network, Raft, Chaos, Sharding & EPaxos (S12-S19, S27)
+        run: |
+          set -euo pipefail
+          BIN="./target/release/michi"
           $BIN net
           $BIN raft --seed 42
           $BIN raft --chaos --seed 42 --seeds 100
@@ -63,15 +73,29 @@ jobs:
           $BIN shard --seed 42 --ops 500
           $BIN shard --txns --seed 42
           $BIN shard --geo --seed 42
+          $BIN epaxos --seed 42
+
+      - name: E2E — JIT, HTAP, Security, RMI & Verification (S22-S25, S28)
+        run: |
+          set -euo pipefail
+          BIN="./target/release/michi"
           $BIN jit --seed 42 --exprs 100000
           $BIN htap --seed 42
           $BIN security --seed 42
+          $BIN rmi --seed 42
           $BIN doctor --seed 42
           $BIN ui --snapshot --seed 42
-          $BIN nostd --seed 42
-          $BIN epaxos --seed 42
-          $BIN rmi --seed 42
-          $BIN embed --seed 42
+
+      - name: E2E — Kernel-mode no_std static ELF (S26)
+        run: ./target/release/michi nostd --seed 42
+
+      - name: E2E — Embedded C-ABI gcc client (S29)
+        run: ./target/release/michi embed --seed 42
+
+      - name: E2E — Unified Server, Disaggregated Storage & Soak (S30-S32)
+        run: |
+          set -euo pipefail
+          BIN="./target/release/michi"
           $BIN serve --selftest --seed 42
           $BIN disagg --seed 42
           $BIN soak --seed 42 --rounds 5 --workers 4
