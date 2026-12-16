@@ -9,6 +9,7 @@ pub mod engine;
 pub mod indexes;
 pub mod lsm;
 pub mod memtable;
+pub mod rmi;
 pub mod skiplist;
 pub mod sstable;
 
@@ -29,5 +30,8 @@ pub use engine::{selftest_replay, Engine, EngineError, RecoveryReport, StorageSe
 pub use indexes::{BBox, HnswIndex, InvertedIndex, Metric, RTree2D};
 pub use lsm::{selftest_lsm, Lsm, LsmConfig, LsmError, LsmSelftestReport, LsmStats};
 pub use memtable::{MemLookup, MemTable};
+pub use rmi::{
+    binary_search_counted, encode_key_prefix_u64, selftest_rmi, LinearModel, RmiIndex, RmiReport,
+};
 pub use skiplist::{Entry, SkipList, SkipListIter};
 pub use sstable::{IndexEntry, LookupStats, SstBuilder, SstError, SstLookup, SstMeta, SstReader};

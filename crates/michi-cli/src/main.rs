@@ -14,7 +14,7 @@ use michi_sql::{
     highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_sql, selftest_sql_bench, Session,
 };
 use michi_storage::{
-    run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, selftest_security,
+    run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, selftest_rmi, selftest_security,
     CrashBenchConfig,
 };
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
@@ -62,9 +62,10 @@ fn main() {
         "ui" => run_ui(&args),
         "nostd" => run_nostd(&args),
         "epaxos" => run_epaxos(&args),
+        "rmi" => run_rmi(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>] | security [--seed <u64>] | doctor [--seed <u64>] | ui [--snapshot] [--seed <u64>] | nostd [--seed <u64>] | epaxos [--seed <u64>] | rmi [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -941,6 +942,23 @@ fn run_epaxos(args: &[String]) {
         }
         Err(error) => {
             eprintln!("epaxos selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_rmi(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    match selftest_rmi(seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("rmi selftest failed: {:?}", error);
             std::process::exit(1);
         }
     }
