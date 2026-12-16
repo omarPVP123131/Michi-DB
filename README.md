@@ -25,19 +25,19 @@ Base de datos transaccional distribuida escrita completamente desde cero en **Ru
 - **Qué significan los tags (`v0.1.0`, `v1.0.0`, `v2.0.0`)**: marcan hitos cerrados del [`ROADMAP.md`](ROADMAP.md) (`v0.1.0` = Ciclo B LSM durable; `v1.0.0` = Ciclo D clúster Raft cifrado TCP; **`v2.0.0`** = Ciclos E, F y G completos, S1–S32, incluyendo `michi serve`, C-ABI embebido, almacenamiento desagregado y CI/CD completo).
 - **Cómo se construye**: diseño dirigido por **RFCs (`rfcs/0001..0020`)**, asistencia de IA para iteración rápida y verificación estricta con `RUSTFLAGS="-D warnings"`, cero dependencias externas y comandos reproducibles por semilla (`--seed`).
 - **Qué está verificado hoy en CI (`.github/workflows/ci.yml` y `release.yml`)**:
-  - 0 crates externos (`cargo tree` / `Cargo.lock`), **169 tests automatizados** en **16 crates** y **33/33 comandos E2E** con `status: OK`.
-  - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), model checker POR (96,2% de poda), fuzzer guiado por cobertura + replay, 5 invariantes de Raft, EPaxos 1-RTT + Tarjan SCC, inyección de fallas en syscalls, 2PC/Percolator, JIT x86-64 (100k expresiones), HTAP + BM25/R-tree/HNSW/RMI, cifrado/CDC/PITR/scrub en reposo, C-ABI compilado con `gcc`, `michi serve` + `michi soak` (0 pérdidas tras 5 *rolling restarts*), ELF `#![no_std]` de 25 KB y vectores oficiales RFC 8439 + FIPS 180-4.
+  - 0 crates externos (`cargo tree` / `Cargo.lock`), **172 tests automatizados** en **16 crates** y **37/37 comandos E2E** con `status: OK` en `ubuntu-latest`.
+  - Oráculos ejecutables de linealizabilidad, serializabilidad (SI vs SSI), model checker POR (96,2% de poda), fuzzer guiado por cobertura + replay, 5 invariantes de Raft, EPaxos 1-RTT + Tarjan SCC, clúster HA Raft cifrado bajo pgwire con kill de líder, SCRAM-SHA-256 (RFC 5802) + RBAC, SQL relacional persistente en `michi serve`, inyección de fallas en syscalls, 2PC/Percolator, JIT x86-64 (100k expresiones), HTAP + BM25/R-tree/HNSW/RMI, cifrado/CDC/PITR/scrub en reposo, C-ABI compilado con `gcc`, `michi soak` (0 pérdidas tras 5 *rolling restarts*), ELF `#![no_std]` de 25 KB y vectores oficiales RFC 8439 + FIPS 180-4 + RFC 4231.
 - **Limitaciones honestas antes de producción crítica**:
   - Las pruebas de clúster y soak corren en *loopback* sobre una sola máquina (sin despliegue multi-host físico de larga duración).
   - La criptografía propia (`ChaCha20-Poly1305` y `SHA-256`) cumple vectores oficiales RFC 8439 / NIST FIPS 180-4, pero **no** ha pasado auditoría criptográfica independiente por terceros (ver [`SECURITY.md`](SECURITY.md)).
 
 ---
 
-## Evidencia verificada (`v2.0.0` · S1–S32 · Ciclos A–G completos)
+## Evidencia verificada (`v2.1.0` · S1–S36 · Ciclos A–H completos)
 
 | Prueba | Comando | Resultado verificado |
 |---|---|---|
-| Suite completa + CI | `RUSTFLAGS="-D warnings" cargo test --workspace` | **169 tests verdes**, 16 crates, 0 warnings, 0 crates externos |
+| Suite completa + CI | `cargo test --workspace` | **172 tests verdes**, 16 crates, 37 checks E2E en CI, 0 crates externos |
 | Crash & corrupción (10.000 kills) | `michi bench crash --seed 42` | **0 pérdidas, 0 lecturas corruptas**, 200/200 bit-flips detectados |
 | Contraste formal SI vs SSI | `michi txn --verify --seed 42 --cases 200` | SI: **50 violaciones** (ce=2) · SSI: **0 violaciones** |
 | Caos Raft (1.000 semillas) | `michi raft --chaos --seed 42 --seeds 1000` | **350.000 ticks**, 831k RPCs, **0 violaciones**, 1000/1000 linealizable |
@@ -53,6 +53,10 @@ Base de datos transaccional distribuida escrita completamente desde cero en **Ru
 | Daemon unificado `michi serve` | `michi serve --selftest --seed 42` | 4 clientes pgwire + auth + rollback + persistencia tras reinicio + `/health` & `/metrics` |
 | Almacenamiento desagregado | `michi disagg --seed 42` | `PageServer` durable + failover stateless + `ConnectionPool` (3 conns) + anti-SQLi |
 | Soak & Rolling Restarts | `michi soak --seed 42 --rounds 5 --workers 4` | 5 reinicios · **0 pérdidas, 0 corruptos, 0 fugas rollback**, **linealizable** |
+| SQL relacional persistente (`michi serve`) | `michi serve --rel-selftest --seed 42` | `CREATE TABLE`/`INSERT`/`UPDATE`/`JOIN`/`GROUP BY` sobre WAL tras reinicio |
+| Clúster HA Raft cifrado + PgWire | `michi ha --seed 42` | 3 nodos TCP ChaCha20-Poly1305 · kill de líder · failover automático · **0 pérdidas** |
+| Seguridad SCRAM-SHA-256 + RBAC | `michi auth --seed 42` | RFC 4231/5802 mutuo + roles `Admin`/`Writer`/`Reader` sobre TCP pgwire |
+| Benchmarks reproducibles | `michi bench report --seed 42` | **~116k ops/s LSM**, **11,3x JIT**, **4,34x RMI**, **HNSW 1.000** (`docs/benchmarks.md`) |
 
 ---
 
@@ -155,6 +159,7 @@ michi-cli           → [único binario: michi]
   - [Verificación formal, oráculos y caos determinista](docs/verification-and-chaos.md)
   - [Referencia completa de CLI y SQL](docs/cli-reference.md)
   - [Especificación formal de formatos en disco y red (`MCHI`/`MSST`/`MMAN`/`MNET`/`MENC`)](docs/disk-format-spec.md)
+  - [Benchmarks reproducibles y metodología (`docs/benchmarks.md`)](docs/benchmarks.md) · [Tickets Ciclo H (`ISSUES.md`)](ISSUES.md)
 - **[CI/CD (GitHub Actions)](.github/workflows/ci.yml)** — Matriz completa de 33 checks + workflow de release automático [`.github/workflows/release.yml`](.github/workflows/release.yml).
 - **[RFCs (`rfcs/`)](rfcs/0000-template.md)** — Todo subsistema desde S13 sigue un flujo **RFC-first** antes de implementarse.
 - **[Roadmap (`ROADMAP.md`)](ROADMAP.md)** y **[Estado actual (`STATUS.md`)](STATUS.md)**

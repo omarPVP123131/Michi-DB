@@ -11,10 +11,12 @@ Guía técnica completa sobre qué es **Michi DB**, cómo está organizado y có
 5. **[Verificación formal y caos (`verification-and-chaos.md`)](verification-and-chaos.md)** — Oráculos de linealizabilidad y serializabilidad, *mutation testing*, inyección de fallas en syscalls y *Deterministic Simulation Testing* (DST).
 6. **[Referencia de CLI y SQL (`cli-reference.md`)](cli-reference.md)** — Todos los subcomandos del binario único `michi` y la gramática SQL de `michi shell`.
 7. **[Especificación formal de formatos en disco y red (`disk-format-spec.md`)](disk-format-spec.md)** — Layout byte-a-byte de `MCHI`, `MSST`, `MMAN`, `MNET` y `MENC` con checksums y vectores golden.
+8. **[Benchmarks públicos reproducibles (`benchmarks.md`)](benchmarks.md)** — Resultados verificados de LSM, JIT, HTAP, RMI, EPaxos, HA y soak.
 
 ## Documentos de gobierno
 
-- **[`ROADMAP.md`](../ROADMAP.md)** — Plan completo por ciclos y slices (`S1`–`S32`).
-- **[`STATUS.md`](../STATUS.md)** — Estado actual (`v2.0.0`), comandos demostrables y remotos.
-- **[`rfcs/`](../rfcs/0000-template.md)** — Especificaciones RFC por subsistema (`RFC-0001`–`RFC-0020`).
+- **[`ROADMAP.md`](../ROADMAP.md)** — Plan completo por ciclos y slices (`S1`–`S36`).
+- **[`ISSUES.md`](../ISSUES.md)** — Seguimiento de tickets de Ciclo H (`MICHI-033`–`MICHI-036`).
+- **[`STATUS.md`](../STATUS.md)** — Estado actual (`v2.1.0`), comandos demostrables y remotos.
+- **[`rfcs/`](../rfcs/0000-template.md)** — Especificaciones RFC por subsistema (`RFC-0001`–`RFC-0024`).
 - **[`CONTRIBUTING.md`](../CONTRIBUTING.md)** · **[`CHANGELOG.md`](../CHANGELOG.md)** · **[`SECURITY.md`](../SECURITY.md)**

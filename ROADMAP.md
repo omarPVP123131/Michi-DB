@@ -138,6 +138,13 @@ Actualmente existen 16 crates (roadmap S1–S32 completo). Jamás se añade una 
 - **S32** **Soak & Chaos operativo + CI/CD + `v2.0.0`**: `michi soak` multi-worker con *rolling restarts*, 0 pérdidas, linealizable, matriz CI completa de 33 checks en GitHub Actions + workflow `release.yml` con auto-tag/release y tag **`v2.0.0`**. *(cerrado — RFC-0020)*
 - *Cierre visible*: `michi soak --seed 42 --rounds 5 --workers 4` → `lost=0 corrupted=0 rollback_leaks=0 linearizable=true status: OK`.
 
+### Ciclo H · Endurecimiento a producción (S33–S36) → `v2.1.0` *(cerrado)*
+
+- **S33 (`MICHI-033`)** **SQL relacional persistente en `michi serve`**: `CREATE TABLE`/`INSERT`/`UPDATE`/`JOIN`/`GROUP BY` sobre `DurableRelDb` (WAL CRC32C + `fsync` + replay) integrado al daemon Postgres v3. *(cerrado — RFC-0021)*
+- **S34 (`MICHI-034`)** **Clúster HA (`michi serve` sobre Raft real)**: 3 nodos TCP cifrados con replicación mayoritaria y failover automático de líder bajo tráfico pgwire. *(cerrado — RFC-0022)*
+- **S35 (`MICHI-035`)** **Seguridad real: SCRAM-SHA-256 (RFC 5802) + RBAC**: HMAC-SHA-256, PBKDF2, autenticación mutua SCRAM-SHA-256 y roles `Admin`/`Writer`/`Reader` en `michi serve`. *(cerrado — RFC-0023)*
+- **S36 (`MICHI-036`)** **Benchmarks públicos y write-up técnico**: `michi bench report --seed 42`, `docs/benchmarks.md` y CI completo S1–S36 (37 checks E2E). *(cerrado — RFC-0024)*
+
 ## Escala
 
 32 slices (S1–S26 cerrados, S27–S32 en Ciclo G), 15+ crates, un binario principal (`michi`) más modo embebido C-ABI y binario estático `#![no_std]` de 25 KB. El proyecto no muere por dificultad sino por amplitud; la regla del slice vertical es la única defensa.

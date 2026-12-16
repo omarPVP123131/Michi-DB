@@ -2,6 +2,13 @@
 
 Todos los hitos relevantes de **Michi DB** ordenados por slice y versión.
 
+## [v2.1.0] — 2026-12-16 (Ciclo H completo · S33–S36 · 16 crates · 172 tests · 37 checks CI)
+
+- **S36 (RFC-0024 / `MICHI-036`)**: comando `michi bench report --seed 42` y write-up público `docs/benchmarks.md` (~116k ops/s LSM, 11,3x JIT, 4,34x RMI, HNSW recall@5 1.000, 0 pérdidas en soak).
+- **S35 (RFC-0023 / `MICHI-035`)**: primitivas **HMAC-SHA-256** (RFC 4231), **PBKDF2-HMAC-SHA-256**, autenticación mutua **SCRAM-SHA-256 (RFC 5802 / SASL pgwire)** y control de acceso **RBAC** (`Admin`/`Writer`/`Reader`) integrados en `michi serve` (`michi auth --seed 42`).
+- **S34 (RFC-0022 / `MICHI-034`)**: clúster HA de 3 nodos Raft cifrados (`ChaCha20-Poly1305` + `WalRaftStore`) bajo gateway TCP Postgres v3 con failover automático de líder en vuelo, 0 pérdidas y linealizabilidad (`michi ha --seed 42`).
+- **S33 (RFC-0021 / `MICHI-033`)**: `DurableRelDb` (SQL relacional `CREATE TABLE`/`INSERT`/`UPDATE`/`JOIN`/`GROUP BY` sobre WAL CRC32C con `fsync` y replay) conectado directamente a `michi serve` (`michi serve --rel-selftest --seed 42`).
+
 ## [v2.0.0] — 2026-12-16 (Ciclos E, F y G completos · S17–S32 · 16 crates · 169 tests)
 
 - **S32 (RFC-0020)**: suite operativa `michi soak --seed 42 --rounds 5 --workers 4` (*rolling restarts* multi-worker sobre `michi serve` con 0 pérdidas y verificación linealizable), CI completo en `.github/workflows/ci.yml` (33 checks E2E + `-D warnings` + gate 0 dependencias) y `.github/workflows/release.yml` (auto-tag/release con artefactos y `SHA256SUMS.txt`).

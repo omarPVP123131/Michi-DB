@@ -62,8 +62,12 @@ jobs:
           $BIN rmi --seed 42
           $BIN embed --seed 42
           $BIN serve --selftest --seed 42
+          $BIN serve --rel-selftest --seed 42
           $BIN disagg --seed 42
           $BIN soak --seed 42 --rounds 5 --workers 4
+          $BIN ha --seed 42
+          $BIN auth --seed 42
+          $BIN bench report --seed 42
 
       - name: Package release artifacts and checksums
         run: |

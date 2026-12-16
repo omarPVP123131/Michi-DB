@@ -92,10 +92,14 @@ jobs:
       - name: E2E — Embedded C-ABI gcc client (S29)
         run: ./target/release/michi embed --seed 42
 
-      - name: E2E — Unified Server, Disaggregated Storage & Soak (S30-S32)
+      - name: E2E — Unified Server, Disaggregated Storage, HA, SCRAM/RBAC, Soak & Benchmarks (S30-S36)
         run: |
           set -euo pipefail
           BIN="./target/release/michi"
           $BIN serve --selftest --seed 42
+          $BIN serve --rel-selftest --seed 42
           $BIN disagg --seed 42
           $BIN soak --seed 42 --rounds 5 --workers 4
+          $BIN ha --seed 42
+          $BIN auth --seed 42
+          $BIN bench report --seed 42

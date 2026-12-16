@@ -31,9 +31,12 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi epaxos` | Consenso sin líder EPaxos (1-RTT fast-path, 2-RTT slow-path, Tarjan SCC y Explicit Prepare) | `--seed <u64>` |
 | `michi rmi` | Índice aprendido RMI de 2 niveles sobre 50k claves vs búsqueda binaria (3 distribuciones) | `--seed <u64>` |
 | `michi embed` | Compila y ejecuta el cliente C real (`examples/c_client.c`) contra `libmichi_embed.a` + verifica spec de disco | `--seed <u64>` |
-| `michi serve` | Daemon TCP multi-cliente Postgres v3 (SSI durable + auth) y HTTP `/health` + `/metrics` | `--selftest` `--db <path>` `--listen <addr>` `--http <addr>` `--password <pw>` |
+| `michi serve` | Daemon TCP multi-cliente Postgres v3 (SSI + SQL relacional durable + SCRAM/RBAC) y HTTP `/health` + `/metrics` | `--selftest` `--rel-selftest` `--db <path>` `--listen <addr>` `--http <addr>` `--password <pw>` |
 | `michi disagg` | PageServer TCP durable + failover stateless de ComputeNodes + ConnectionPool y PreparedStatement anti-SQLi | `--seed <u64>` |
 | `michi soak` | Suite operativa de *rolling restarts* multi-worker sobre `michi serve` (0 pérdidas + linealizabilidad S2) | `--seed <u64>` `--rounds <u64>` `--workers <u64>` |
+| `michi ha` | Clúster HA de 3 nodos Raft cifrados bajo gateway Postgres v3 con kill de líder, failover automático y 0 pérdidas | `--seed <u64>` |
+| `michi auth` | Verificación de HMAC-SHA-256, PBKDF2, SCRAM-SHA-256 (RFC 5802) y RBAC (`Admin`/`Writer`/`Reader`) sobre TCP | `--seed <u64>` |
+| `michi bench report` | Reporte Markdown reproducible de todos los benchmarks (LSM, JIT, HTAP, RMI, YCSB/TPC-C y soak) | `--seed <u64>` |
 
 ## Gramática SQL soportada (`michi shell`)
 
