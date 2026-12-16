@@ -15,7 +15,7 @@ Todo el proyecto compila a un único binario: `michi` (`cargo run --release -p m
 | `michi txn` | Suite SI durable con invariante de transferencias | `--seed <u64>` `--txns <u64>` |
 | `michi txn --ssi` | Suite SSI (write skew, RO anomaly, deadlocks, `AS OF`, GC) | `--seed <u64>` `--txns <u64>` |
 | `michi txn --verify` | Contraste formal SI vs SSI en historias concurrentes aleatorias | `--seed <u64>` `--cases <u64>` |
-| `michi shell` | REPL SQL interactivo o ejecución directa sobre SSI + WAL | `--db <path>` `--eval "<sql>"` `--demo` |
+| `michi shell` | REPL SQL interactivo, SQL fino y SQL relacional completo (`Decimal`, `JOIN`, CTE, windows, UDFs) | `--db <path>` `--eval "<sql>"` `--demo` `--sql-full` |
 | `michi net` | Selftest TCP real (`MNET` v1, flow control, particiones, traits reales) | — |
 | `michi raft` | Clúster Raft de 5 nodos (failover, snapshot, leases, ReadIndex, WAL) | `--seed <u64>` |
 | `michi raft --chaos` | Simulador determinista de caos Raft multi-semilla | `--seed <u64>` `--seeds <u64>` |

@@ -1,6 +1,6 @@
 # RFC-0008: SQL Completo — Catálogo, Binder, Tipos Exactos, CTEs, Window Functions, UDFs y Migraciones (`michi-sql`) — S20
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S20 (Ciclo E · Escala y lenguaje completo)
 - **Crate(s)**: `michi-sql`, `michi-cli`
 - **Autor**: Omar Palomares
