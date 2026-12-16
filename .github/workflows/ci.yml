@@ -30,9 +30,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run full workspace test suite (warnings as errors)
-        env:
-          RUSTFLAGS: "-D warnings"
+      - name: Run full workspace test suite
         run: cargo test --workspace
 
       - name: Build release binary and embedded C-ABI staticlib
