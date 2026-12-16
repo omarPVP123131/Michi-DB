@@ -10,7 +10,9 @@ use michi_sim::Sim;
 use michi_sql::{
     highlight_ansi, selftest_full_sql, selftest_pgwire, selftest_sql, selftest_sql_bench, Session,
 };
-use michi_storage::{run_crash_bench, selftest_lsm, selftest_replay, CrashBenchConfig};
+use michi_storage::{
+    run_crash_bench, selftest_htap, selftest_lsm, selftest_replay, CrashBenchConfig,
+};
 use michi_txn::{selftest_ssi, selftest_txn, verify_isolation_contrast};
 use michi_verify::{
     check_kv, generate_history, render_history, run_properties, Event, Op, Reply, Verdict,
@@ -49,9 +51,10 @@ fn main() {
         "chaos" => run_chaos(&args),
         "shard" => run_shard(&args),
         "jit" => run_jit(&args),
+        "htap" => run_htap(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>] | htap [--seed <u64>]"
             );
             std::process::exit(2);
         }
@@ -553,6 +556,23 @@ fn run_jit(args: &[String]) {
         }
         Err(error) => {
             eprintln!("jit selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_htap(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    match selftest_htap(seed) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("htap selftest failed: {:?}", error);
             std::process::exit(1);
         }
     }

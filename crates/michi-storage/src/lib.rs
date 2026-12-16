@@ -1,14 +1,20 @@
 pub mod bloom;
+pub mod columnar;
+pub mod compress;
 pub mod crash;
 pub mod engine;
+pub mod indexes;
 pub mod lsm;
 pub mod memtable;
 pub mod skiplist;
 pub mod sstable;
 
 pub use bloom::BloomFilter;
+pub use columnar::{selftest_htap, ColumnStats, ColumnStore, HtapReport, HtapRow, ScanMetrics};
+pub use compress::{DictColumn, EliasFano, LzBlock};
 pub use crash::{run_crash_bench, CrashBenchConfig, CrashBenchReport};
 pub use engine::{selftest_replay, Engine, EngineError, RecoveryReport, StorageSelftestReport};
+pub use indexes::{BBox, HnswIndex, InvertedIndex, Metric, RTree2D};
 pub use lsm::{selftest_lsm, Lsm, LsmConfig, LsmError, LsmSelftestReport, LsmStats};
 pub use memtable::{MemLookup, MemTable};
 pub use skiplist::{Entry, SkipList, SkipListIter};
