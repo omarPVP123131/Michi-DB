@@ -6,6 +6,7 @@ version = 3
 name = "michi-cli"
 version = "0.1.0"
 dependencies = [
+ "michi-codegen",
  "michi-core",
  "michi-net",
  "michi-raft",
@@ -18,6 +19,13 @@ dependencies = [
  "michi-txn",
  "michi-verify",
  "michi-wal",
+]
+
+[[package]]
+name = "michi-codegen"
+version = "0.1.0"
+dependencies = [
+ "michi-rng",
 ]
 
 [[package]]

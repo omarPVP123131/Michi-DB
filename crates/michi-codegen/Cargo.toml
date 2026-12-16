@@ -1,0 +1,9 @@
+[package]
+name = "michi-codegen"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "From-scratch x86-64 expression JIT compiler with W^X executable memory and differential verification for michi-db"
+
+[dependencies]
+michi-rng = { path = "../michi-rng" }

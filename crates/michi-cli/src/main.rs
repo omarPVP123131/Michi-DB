@@ -2,6 +2,7 @@ mod chaos;
 
 use std::io::{self, BufRead, Write};
 
+use michi_codegen::selftest_jit;
 use michi_net::selftest_net;
 use michi_raft::{run_chaos_suite, selftest_membership, selftest_raft, ChaosConfig};
 use michi_shard::{selftest_distributed_txns, selftest_geo, selftest_shard};
@@ -47,9 +48,10 @@ fn main() {
         "raft" => run_raft(&args),
         "chaos" => run_chaos(&args),
         "shard" => run_shard(&args),
+        "jit" => run_jit(&args),
         _ => {
             eprintln!(
-                "usage: michi sim | verify | wal | storage | lsm | bench crash | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo] | net | raft [--chaos|--membership] | chaos [--nodes <u64>] [--seed <u64>] | shard [--seed <u64>] [--ops <u64>]"
+                "usage: michi sim | verify | wal | storage | lsm | bench crash|sql | txn [--ssi|--verify] | shell [--db <path>] [--eval <sql>] [--demo|--sql-full|--pgwire-test] | net | raft [--chaos|--membership] | chaos | shard [--txns|--geo] | jit [--seed <u64>] [--exprs <u64>]"
             );
             std::process::exit(2);
         }
@@ -533,6 +535,24 @@ fn run_shard(args: &[String]) {
         }
         Err(error) => {
             eprintln!("shard selftest failed: {:?}", error);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_jit(args: &[String]) {
+    let seed = flag(args, "--seed", 42);
+    let exprs = flag(args, "--exprs", 100_000) as usize;
+    match selftest_jit(seed, exprs) {
+        Ok(report) => {
+            print!("{}", report.render());
+            println!("status: {}", if report.is_ok() { "OK" } else { "FAIL" });
+            if !report.is_ok() {
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("jit selftest failed: {:?}", error);
             std::process::exit(1);
         }
     }

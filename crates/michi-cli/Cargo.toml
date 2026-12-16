@@ -10,6 +10,7 @@ name = "michi"
 path = "src/main.rs"
 
 [dependencies]
+michi-codegen = { path = "../michi-codegen" }
 michi-core = { path = "../michi-core" }
 michi-net = { path = "../michi-net" }
 michi-raft = { path = "../michi-raft" }
