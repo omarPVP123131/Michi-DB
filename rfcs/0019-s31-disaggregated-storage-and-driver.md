@@ -1,6 +1,6 @@
 # RFC-0019: Almacenamiento Desagregado (Compute/Page-Server) y Driver Cliente con Pooling (`michi-sql`, `michi-cli`) — S31
 
-- **Estado**: Proposed
+- **Estado**: Implemented
 - **Slice**: S31 (Ciclo G · Camino a producción)
 - **Crate(s)**: `michi-sql`, `michi-cli`
 - **Autor**: omarPVP123131

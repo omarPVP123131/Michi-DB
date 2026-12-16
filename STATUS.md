@@ -1,9 +1,9 @@
 # STATUS — Michi DB
 
-- Último slice cerrado: **S30** (**Ciclo G** — **RFC-0018 Implemented**)
-- Seed del último fallo: ninguno (**167 tests verdes**, 0 warnings, 0 crates externos)
-- Siguiente slice: **S31 (Ciclo G · S27–S32)** — **Almacenamiento desagregado (Compute/Page-Server) y Driver cliente con pooling**: **RFC-0019 propuesto** en `rfcs/0019-s31-disaggregated-storage-and-driver.md`
-- Entrada de S31: S30 verde + aprobación de `rfcs/0019-s31-disaggregated-storage-and-driver.md`
+- Último slice cerrado: **S31** (**Ciclo G** — **RFC-0019 Implemented**)
+- Seed del último fallo: ninguno (**168 tests verdes**, 0 warnings, 0 crates externos)
+- Siguiente slice: **S32 (cierre de Ciclo G · `v2.0.0`)** — **Soak & Chaos operativo multi-proceso + Release `v2.0.0`**: **RFC-0020 propuesto** en `rfcs/0020-s32-soak-chaos-and-v2-release.md`
+- Entrada de S32: S31 verde + aprobación de `rfcs/0020-s32-soak-chaos-and-v2-release.md`
 
 ## Remotos y respaldos
 
@@ -41,5 +41,5 @@ Workspace con **16 crates** (licencia dual `MIT OR Apache-2.0`): `michi-core`, `
 
 ## Notas
 
-- **Regla 8 (RFC-first)**: RFC-0001..0018 (`Implemented`), RFC-0019 (`Proposed` para S31).
+- **Regla 8 (RFC-first)**: RFC-0001..0019 (`Implemented`), RFC-0020 (`Proposed` para S32).
 - **Drive siempre**: al cerrar cada slice se sube `.git` a `/michi-db/michi-db-git.tar.gz`.
